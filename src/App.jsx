@@ -33,6 +33,8 @@ import { canChangeHandoff, findLiveTask } from './handoffEdit.mjs';
 import BarcodeScannerModal from './components/BarcodeScannerModal';
 import InventoryProductSearch from './components/InventoryProductSearch';
 import CalendarBlocks from './components/CalendarBlocks';
+import LeaveSummary from './components/LeaveSummary';
+import { leaveYearOf } from './leaveSummary.mjs';
 import CalendarGroupList from './components/CalendarGroupList';
 import { splitCalendarList } from './calendarGroups.mjs';
 import ViewerWorkspace from './components/ViewerWorkspace';
@@ -713,6 +715,7 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
   
   const [editingCell, setEditingCell] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showLeaveSummary, setShowLeaveSummary] = useState(false);
   const [importText, setImportText] = useState('');
   useEditGuard(showImportModal && !!importText.trim());
   const isAdmin = checkIsAdmin(currentUser, roles);
@@ -944,6 +947,8 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
         <button onClick={() => changeMonth(1)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors active:scale-95"><ChevronRight className="w-5 h-5"/></button>
       </div>
       
+      <div className="shrink-0 border-b border-gray-200 bg-white px-3 py-2"><button type="button" onClick={() => setShowLeaveSummary(true)} className="min-h-11 w-full rounded-xl border-2 border-purple-300 bg-purple-50 px-3 text-sm font-bold text-purple-800 sm:w-auto">休みの集計を見る（有給・希望・冬休み・夏休み）</button></div>
+      {showLeaveSummary && <LeaveSummary shifts={teamData.shifts} shiftTypes={shiftTypes} users={sortedUsers.filter(u => u.shiftEligible !== false)} currentUserUid={currentUser?.id} initialYear={leaveYearOf(`${year}-${String(month + 1).padStart(2, '0')}-01`)} thisMonth={todayStr.slice(0, 7)} onClose={() => setShowLeaveSummary(false)}/>}
       <div ref={shiftScrollRef} className="flex-1 overflow-auto bg-white relative">
         <table className="w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10 bg-gray-50 shadow-sm">
