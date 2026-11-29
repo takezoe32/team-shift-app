@@ -22,12 +22,18 @@ export default function SharedCalendarNote({ note, onSave, readOnly = false }) {
     const fit = () => { input.style.height = 'auto'; input.style.height = (input.scrollHeight + 2) + 'px'; };
     fit();
     let width = input.getBoundingClientRect().width;
+    let frame = 0;
+    // The height is set in the next frame, not inside the observer: changing the size of the observed box while sizes are
+    // being measured makes the browser raise "ResizeObserver loop completed with undelivered notifications".
     const observer = new ResizeObserver(() => {
       const nextWidth = input.getBoundingClientRect().width;
-      if (nextWidth !== width) { width = nextWidth; fit(); }
+      if (nextWidth === width) return;
+      width = nextWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
     });
     observer.observe(input);
-    return () => observer.disconnect();
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [draft, readOnly]);
   const save = async () => {
     if (readOnly || saveLock.current || !dirty) return;

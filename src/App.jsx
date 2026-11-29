@@ -1,4 +1,5 @@
 import { reportAppIncident } from './appIncident.mjs';
+import { isHarmlessWindowError } from './windowError.mjs';
 import InventoryAccessQr from './components/InventoryAccessQr';
 import CalendarPeriodBars, { CalendarPeriodSpace } from './components/CalendarPeriodBars';
 import { calendarPeriods } from './calendarPeriods.mjs';
@@ -3773,6 +3774,7 @@ export default function App() {
 
   useEffect(() => {
     const handleWindowError = (event) => {
+      if (isHarmlessWindowError(event?.message)) return;
       void reportAppIncident(firebaseAuth, 'app_error');
       void writeDebugLog({
         level: 'ERROR', event: 'window.error', user: currentUserRef.current,
