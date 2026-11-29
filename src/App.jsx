@@ -7,7 +7,7 @@ import { canManageTask, assertTaskManage } from './taskManagePermission.mjs';
 import { compareCalendarPartners } from './calendarPartnerSort.mjs';
 import { taskHistoryEntries } from './taskHistory.mjs';
 import { filterHistory, searchWords } from './completedTaskSearch.mjs';
-import { taskBody } from './taskReadContent.mjs';
+import { taskBody, latestTaskHandoff } from './taskReadContent.mjs';
 import CompletedHandoffList from './components/CompletedHandoffList';
 import TaskListNote from './components/TaskListNote';
 import AssigneeSelectAll from './components/AssigneeSelectAll';
@@ -57,6 +57,7 @@ import QuickEntry from './components/QuickEntry';
 import MoreFields from './components/MoreFields';
 import AssigneeFold from './components/AssigneeFold';
 import { filledLabels } from './assigneeSummary.mjs';
+import { taskCardWhen, dailyWorkDue } from './taskCard.mjs';
 import { establishReportSession, endReportSession } from './dailyReportApi.mjs';
 import { planPartnerTaskAction } from './partnerTaskActions.mjs';
 import DailyReportPanel from './components/DailyReportPanel';
@@ -1103,6 +1104,11 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
     const canFinishTask = canCompleteTask(task, task.ownerUid || selectedUserUid, currentUserUid, isAdmin);
     const taskDate = task.taskDate || selectedDate;
     const isPastTask = isTaskPast(task, taskDate, japanToday());
+    // The card is folded to its main points; it opens with a press (isSelected). While today's 「本日の作業終了」 is still
+    // to be recorded, the front button leads there and 「期間全体を終了」 is inside the opened card.
+    const today = japanToday();
+    const dailyDue = dailyWorkDue(task, taskDate, today);
+    const [openedForDaily, setOpenedForDaily] = useState(false);
 
     const handleAssigneeChange = (uid) => {
       setSelectedAssigneeIds(prev =>
@@ -1182,23 +1188,7 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
       );
     }
 
-    return (
-      <div
-        onClick={() => setSelectedTaskId(isSelected ? null : task.id)}
-        className={`bg-white p-3 rounded-xl border transition-all cursor-pointer ${task.important === true ? '!border-red-500 !border-2' : ''} ${
-          isSelected
-            ? 'border-purple-400 bg-purple-50/20 ring-2 ring-purple-400/20 shadow-md'
-            : task.completed ? 'border-green-200 bg-green-50/60' : 'border-gray-200 shadow-sm hover:border-gray-300'
-        } grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]`}
-      >
-        <button
-          type="button"
-          disabled={completing}
-          aria-label={task.completed ? 'タスクを未完了に戻す' : 'タスクを完了にする'}
-          title={canFinishTask ? (task.completed ? '未完了に戻す' : "タスクを終了") : '担当者または管理者が終了できます'}
-          onClick={async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
+    const finishTask = async () => {
             if (completionRef.current) return;
             completionRef.current = true; setCompleting(true);
             try {
@@ -1264,7 +1254,25 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
               console.error('タスクチェック処理に失敗しました:', error);
             }
             } finally { completionRef.current = false; setCompleting(false); }
-          }}
+    };
+    const finishLabel = isRecurringTask(task) ? '繰り返しを終了' : isPeriodTask(task) ? '期間全体を終了' : 'タスクを終了';
+    const assigneeNames = selectedAssigneeIds.map(id => users[id]?.name?.split(' ')[0] || '').filter(Boolean).join('・') || '未設定';
+
+    return (
+      <div
+        onClick={() => { if (!isSelected) { setOpenedForDaily(false); setSelectedTaskId(task.id); } }}
+        className={`bg-white p-3 rounded-xl border transition-all ${isSelected ? '' : 'cursor-pointer'} ${task.important === true ? '!border-red-500 !border-2' : ''} ${
+          isSelected
+            ? 'border-purple-400 bg-purple-50/20 ring-2 ring-purple-400/20 shadow-md'
+            : task.completed ? 'border-green-200 bg-green-50/60' : 'border-gray-200 shadow-sm hover:border-gray-300'
+        } grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]`}
+      >
+        {!(dailyDue && isSelected) && <button
+          type="button"
+          disabled={completing}
+          aria-label={task.completed ? 'タスクを未完了に戻す' : dailyDue ? '本日の作業終了の欄を開く' : 'タスクを完了にする'}
+          title={canFinishTask ? (task.completed ? '未完了に戻す' : "タスクを終了") : '担当者または管理者が終了できます'}
+          onClick={e => { e.preventDefault(); e.stopPropagation(); if (dailyDue) { setOpenedForDaily(true); setSelectedTaskId(task.id); return; } void finishTask(); }}
           className={`relative z-20 col-start-1 row-start-2 sm:row-start-1 shrink-0 mt-0.5 min-w-16 min-h-12 px-3 rounded-xl border-2 flex items-center justify-center cursor-pointer touch-manipulation transition-colors ${
             task.completed
               ? 'bg-green-500 border-green-500 text-white'
@@ -1273,12 +1281,13 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
                 : 'bg-gray-100 border-gray-300 text-gray-400'
           }`}
         >
-          <span className="text-sm font-bold">{task.completed ? '✓ 終了済' : isRecurringTask(task) ? '繰り返しを終了' : isPeriodTask(task) ? '期間全体を終了' : 'タスクを終了'}</span>
-        </button>
+          <span className="text-sm font-bold">{task.completed ? '✓ 終了済' : dailyDue ? '本日の作業終了' : finishLabel}</span>
+        </button>}
         <div className="col-span-2 row-start-1 min-w-0 w-full break-words sm:col-span-1 sm:col-start-2">
           <ImportantBadge important={task.important}/>{task.completed && <span className="inline-flex items-center gap-1 rounded-full bg-green-100 text-green-700 px-2 py-0.5 text-[9px] font-black mb-1"><CheckSquare size={11}/>終了済み</span>}
-          {(task.subject || task.text) && <span className={`text-sm font-bold block whitespace-pre-wrap leading-tight ${task.completed ? 'text-gray-500 line-through' : 'text-gray-800'}`}>{task.subject || task.text}</span>}
-          {task.subject && task.text && <span className="text-xs block mt-1 whitespace-pre-wrap text-gray-600">{task.text}</span>}<TaskPeriodPanel item={task} startDate={task.taskDate || selectedDate} canEdit={canEditTask} canWork={canFinishTask} onChange={changes=>updateTaskText(task.taskDate || selectedDate,task.ownerUid || selectedUserUid,task.id,changes)}/>
+          {(task.subject || task.text) && <span className={`text-sm font-bold block whitespace-pre-wrap leading-tight ${task.completed ? 'text-gray-500 line-through' : 'text-gray-800'} ${isSelected ? '' : 'line-clamp-2'}`}>{task.subject || task.text}</span>}
+          {!isSelected && <><div className="mt-1 text-xs text-gray-600">{isPastTask && <span className="mr-1 inline-flex rounded-full bg-orange-100 px-2 py-0.5 font-bold text-orange-800">未終了</span>}{[taskCardWhen(task, taskDate, today), '担当 ' + assigneeNames, task.endTime ? '終了予定 ' + task.endTime : ''].filter(Boolean).join(' ・ ')}</div><TaskListNote task={task}/></>}
+          {isSelected && <>{task.subject && task.text && <span className="text-xs block mt-1 whitespace-pre-wrap text-gray-600">{task.text}</span>}<TaskPeriodPanel item={task} revealDaily={openedForDaily} startDate={task.taskDate || selectedDate} canEdit={canEditTask} canWork={canFinishTask} onChange={changes=>updateTaskText(task.taskDate || selectedDate,task.ownerUid || selectedUserUid,task.id,changes)}/>
           {task.endTime && <div className="text-[10px] text-orange-600 font-bold mt-1">終了予定 {task.endTime}</div>}
           {!task.subject && task.text && (
             <span className={`text-sm block whitespace-pre-wrap leading-tight ${
@@ -1288,7 +1297,7 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
             </span>
           )}
           {task.productName && <div className={`mt-1 text-xs font-bold ${Number(inventoryItems.find(item=>item.id===task.productId)?.stock ?? 0)<=2 ? 'text-red-600' : 'text-emerald-700'}`}>使用商品: {task.productName}</div>}
-          <div className="mt-1 text-[9px] text-purple-600">担当: {selectedAssigneeIds.map(id => users[id]?.name?.split(' ')[0] || '').filter(Boolean).join('・') || '未設定'}</div>
+          <div className="mt-1 text-[9px] text-purple-600">担当: {assigneeNames}</div></>}
 
           {pastFinishConfirmTaskKey === `${taskDate}-${task.ownerUid || selectedUserUid}-${task.id}` && isPastTask && !task.completed && canFinishTask && (
             <label
@@ -1318,7 +1327,7 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
             </label>
           )}
 
-          <TaskUpdateHistory currentUserUid={currentUserUid} task={task} onChange={canEditTask ? operation => updateTaskText(task.taskDate || selectedDate, task.ownerUid || selectedUserUid, task.id, { handoffOperation: operation }) : undefined}/>
+          {isSelected && <TaskUpdateHistory currentUserUid={currentUserUid} task={task} onChange={canEditTask ? operation => updateTaskText(task.taskDate || selectedDate, task.ownerUid || selectedUserUid, task.id, { handoffOperation: operation }) : undefined}/>}
           {isSelected && (
             <div className="mt-3 pt-3 border-t border-purple-100" onClick={(e) => e.stopPropagation()}>
 
@@ -1360,13 +1369,16 @@ const DailyTaskItem = ({ task, selectedDate, selectedUserUid, currentUserUid, cu
               <p className="text-[9px] text-gray-400 mt-1">1名なら担当変更、2名以上なら共同作業です。</p>
             </div>
           )}
-          <ImageGallery item={task}/>
+          {isSelected && <ImageGallery item={task}/>}
+          {isSelected && dailyDue && canFinishTask && <button type="button" disabled={completing} onClick={e => { e.stopPropagation(); void finishTask(); }} className="mt-3 min-h-11 w-full rounded-lg border border-green-600 bg-white px-3 text-sm font-bold text-green-700">{finishLabel}（すべての作業が終わったとき）</button>}
+          {isSelected && <button type="button" aria-expanded={true} onClick={e => { e.stopPropagation(); setOpenedForDaily(false); setSelectedTaskId(null); }} className="mt-3 min-h-11 w-full rounded-lg border border-dashed border-blue-300 bg-blue-50/60 px-3 text-left text-sm font-bold text-blue-700">－ 閉じる</button>}
         </div>
 
-        <div className="col-start-2 row-start-2 shrink-0 flex gap-1 sm:col-start-3 sm:row-start-1" onClick={(e) => e.stopPropagation()}>
+        {!isSelected && <button type="button" aria-expanded={false} aria-label="くわしく見る・直す" onClick={e => { e.stopPropagation(); setOpenedForDaily(false); setSelectedTaskId(task.id); }} className="col-start-2 row-start-2 sm:col-start-3 sm:row-start-1 shrink-0 min-h-12 rounded-xl border border-dashed border-blue-300 bg-blue-50/60 px-3 text-sm font-bold text-blue-700">＋ くわしく</button>}
+        {isSelected && <div className="col-start-2 row-start-2 shrink-0 flex gap-1 sm:col-start-3 sm:row-start-1" onClick={(e) => e.stopPropagation()}>
           <ActionIconButton action="edit" type="button" disabled={!canEditTask || deletingTaskId !== null} onClick={() => { setEditNote(''); setEditImportant(task.important === true); setEditVal(task.text || ''); setEditSubject(task.subject || task.text || ''); setEditEndTime(task.endTime || ''); setEditDate(task.taskDate || selectedDate); setEditTaskImages([]); setEditUploadProgress(null); setIsEditing(true); }} title="編集" className=""/>
           <ActionIconButton action="delete" type="button" disabled={!canEditTask || deletingTaskId !== null} onClick={() => handleDeleteDailyTask(task)} title="削除" className=""/>
-        </div>
+        </div>}
       </div>
     );
   };
@@ -2359,6 +2371,8 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
   }, []);
   const [quickPartnerOpen, setQuickPartnerOpen] = useState(initialQuick);
   const [partnerMoreOpen, setPartnerMoreOpen] = useState(false);
+  // The partner cards are folded to their main points; one opens with a press. daily: opened with 「本日の作業終了」.
+  const [openPartner, setOpenPartner] = useState({ id: null, daily: false });
   // Bumped after a save so the 担当者 fold starts again from its first state.
   const [partnerFormKey, setPartnerFormKey] = useState(0);
   const [date, setDate] = useState(japanToday());
@@ -2527,13 +2541,13 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
   });
   const activePartnerItems = sortedItems.filter(item => !item.completed && !isRepeatOver(item, japanToday()));
   const completedPartnerItems = sortedItems.filter(item => item.completed).sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')));
-  const renderPartnerItem = (item) => (
-              <div key={item.id} className={`bg-white rounded-xl border ${item.completed ? 'border-green-200' : 'border-gray-200'} px-3 py-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
-                <button type="button" disabled={changingPartnerId !== null} onClick={() => finishPartner(item)}
+  const renderPartnerItem = (item) => { const open = openPartner.id === item.id, dailyDue = dailyWorkDue(item, item.date, japanToday()), finishLabel = isRecurringTask(item) ? '繰り返しを終了' : isPeriodTask(item) ? '期間全体を終了' : 'タスクを終了', latest = latestTaskHandoff(item); return (
+              <div key={item.id} onClick={() => { if (!open) setOpenPartner({ id: item.id, daily: false }); }} className={`${open ? '' : 'cursor-pointer'} bg-white rounded-xl border ${item.completed ? 'border-green-200' : 'border-gray-200'} px-3 py-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
+                {!(dailyDue && open) && <button type="button" disabled={changingPartnerId !== null} onClick={e => { e.stopPropagation(); if (dailyDue) setOpenPartner({ id: item.id, daily: true }); else finishPartner(item); }}
                   className={`col-span-2 row-start-3 sm:col-span-1 sm:row-start-1 sm:col-start-1 shrink-0 min-w-16 min-h-12 px-3 rounded-xl border-2 flex items-center justify-center ${item.completed ? 'border-green-500 bg-green-500 text-white' : 'border-green-600 bg-green-600 text-white hover:bg-green-700'}`}
                   title={item.completed ? '未完了に戻す' : "タスクを終了"}>
-                  <span className="text-sm font-bold">{item.completed ? '✓ 終了済' : isRecurringTask(item) ? '繰り返しを終了' : isPeriodTask(item) ? '期間全体を終了' : 'タスクを終了'}</span>
-                </button>
+                  <span className="text-sm font-bold">{item.completed ? '✓ 終了済' : dailyDue ? '本日の作業終了' : finishLabel}</span>
+                </button>}
                 <div className="col-start-1 row-start-1 sm:col-start-2 min-w-0 text-left sm:text-center">
                   <div className={`text-[10px] font-bold ${item.completed ? 'text-gray-400 line-through' : 'text-blue-600'}`}>{item.date?.replace(/-/g, '/')}</div>
                   <div className={`text-[11px] font-bold mt-0.5 ${item.completed ? 'text-gray-400 line-through' : 'text-gray-700'}`}>{item.time || '--:--'}</div>{item.endTime&&<div className="text-[9px] text-orange-600 mt-0.5">終了予定 {item.endTime}</div>}
@@ -2543,11 +2557,15 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
                   <div className={`text-[10px] font-bold mb-0.5 ${item.completed ? 'text-gray-400 line-through' : 'text-purple-600'}`}>{item.partnerName || 'パートナー未設定'}</div>
                   <div className="text-xs text-blue-600 font-bold mb-1">担当: {partnerAssigneeIds(item).map(id => (sortedUsers || []).find(user => user.id === id)?.name).filter(Boolean).join('・') || '未設定'}</div>
                   <div className="text-sm font-bold text-gray-800 mb-1">{item.subject || (item.content || '').split(/\r?\n/)[0] || '件名未設定'}</div>
-                  {initialPartnerText(item) && <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{initialPartnerText(item)}</p>}<div className="space-y-1.5">{newestPartnerUpdates(handoffUpdates(item)).slice(0, 3).map(update => <div key={update.id} className="text-xs text-gray-700 whitespace-pre-wrap break-words"><span className="text-[9px] font-bold text-gray-500">（{update.authorName || '不明なユーザー'}）</span> {update.text}<ImageGallery item={update}/></div>)}</div>
-                  <ImageGallery item={item}/><TaskPeriodPanel item={item} startDate={item.date} canEdit={true} canWork={true} onChange={changes=>updatePartnerItem(item.id,changes)}/>
-                  {item.completedAt && <div className="text-[8px] text-green-600 mt-0.5">終了 {japanDateTime(item.completedAt)} ・ 終了操作: {completionActorName(item)}</div>}
+                  {!open && <>{isPeriodTask(item) && <div className="text-xs text-gray-600">{taskCardWhen(item, item.date, japanToday())}</div>}{latest ? <TaskListNote task={item}/> : initialPartnerText(item) && <p className="text-sm text-gray-600 whitespace-pre-wrap break-words line-clamp-2">{initialPartnerText(item)}</p>}</>}
+                  {open && <>{initialPartnerText(item) && <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{initialPartnerText(item)}</p>}<div className="space-y-1.5">{newestPartnerUpdates(handoffUpdates(item)).slice(0, 3).map(update => <div key={update.id} className="text-xs text-gray-700 whitespace-pre-wrap break-words"><span className="text-[9px] font-bold text-gray-500">（{update.authorName || '不明なユーザー'}）</span> {update.text}<ImageGallery item={update}/></div>)}</div>
+                  <ImageGallery item={item}/><TaskPeriodPanel item={item} revealDaily={openPartner.daily} startDate={item.date} canEdit={true} canWork={true} onChange={changes=>updatePartnerItem(item.id,changes)}/>
+                  {item.completedAt && <div className="text-[8px] text-green-600 mt-0.5">終了 {japanDateTime(item.completedAt)} ・ 終了操作: {completionActorName(item)}</div>}</>}
+                  {open && dailyDue && <button type="button" disabled={changingPartnerId !== null} onClick={e => { e.stopPropagation(); finishPartner(item); }} className="mt-3 min-h-11 w-full rounded-lg border border-green-600 bg-white px-3 text-sm font-bold text-green-700">{finishLabel}（すべての作業が終わったとき）</button>}
+                  {open && <button type="button" aria-expanded={true} onClick={e => { e.stopPropagation(); setOpenPartner({ id: null, daily: false }); }} className="mt-3 min-h-11 w-full rounded-lg border border-dashed border-blue-300 bg-blue-50/60 px-3 text-left text-sm font-bold text-blue-700">－ 閉じる</button>}
                 </div>
-                <div className="col-start-2 row-start-1 sm:col-start-4 shrink-0 flex gap-1">
+                {!open && <button type="button" aria-expanded={false} aria-label="くわしく見る・直す" onClick={e => { e.stopPropagation(); setOpenPartner({ id: item.id, daily: false }); }} className="col-start-2 row-start-1 sm:col-start-4 shrink-0 min-h-12 rounded-xl border border-dashed border-blue-300 bg-blue-50/60 px-3 text-sm font-bold text-blue-700">＋ くわしく</button>}
+                {open && <div className="col-start-2 row-start-1 sm:col-start-4 shrink-0 flex gap-1" onClick={e => e.stopPropagation()}>
                   <ActionIconButton action="edit" type="button" disabled={isSaving || deletingPartnerId !== null} aria-label={`${item.subject || 'パートナータスク'}を編集`} onClick={() => {
                     if (editingItemId && editingItemId !== item.id && !confirmEditDiscard(true, isSaving)) return;
                     setEditingItemId(item.id);
@@ -2566,10 +2584,10 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
                     revealPartnerForm();
                   }} title="編集" className=""/>
                   <ActionIconButton action="delete" type="button" disabled={isSaving || deletingPartnerId !== null} aria-label={`${item.subject || 'パートナータスク'}を削除`} onClick={() => handleDeletePartnerItem(item)} title="削除" className=""/>
-                </div>
-                {!item.completed && <div className="col-span-2 row-start-4 sm:col-span-4 sm:row-start-2 min-w-0"><PartnerScheduleEditor item={item} onSave={reschedulePartnerItem} disabled={isSaving || !!editingItemId || deletingPartnerId !== null || changingPartnerId !== null}/></div>}
+                </div>}
+                {open && !item.completed && <div onClick={e => e.stopPropagation()} className="col-span-2 row-start-4 sm:col-span-4 sm:row-start-2 min-w-0"><PartnerScheduleEditor item={item} onSave={reschedulePartnerItem} disabled={isSaving || !!editingItemId || deletingPartnerId !== null || changingPartnerId !== null}/></div>}
               </div>
-  );
+  ); };
 
   return (
     <div className="flex-1 bg-gray-50 pb-[68px] overflow-y-auto">
