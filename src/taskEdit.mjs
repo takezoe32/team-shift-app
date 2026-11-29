@@ -3,7 +3,9 @@ import { changeHandoff } from './handoffEdit.mjs';
 import { mergeTaskImages } from './taskImages.mjs';
 export function planTaskEdit(teamData, sourceDate, ownerUid, taskId, input, actor) {
   const changes = typeof input === 'object' && input ? { ...input } : { text: input };
-  const targetDate = Object.hasOwn(changes, 'targetDate') ? changes.targetDate : sourceDate;
+  const period = changes.periodOperation;
+  // Removing a period (日程が確定) moves the task to the chosen day.
+  const targetDate = period?.action === 'clear' ? period.date : Object.hasOwn(changes, 'targetDate') ? changes.targetDate : sourceDate;
   delete changes.targetDate;
   const date = new Date(targetDate + 'T00:00:00Z');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate) throw new Error('有効な日付を選択してください。');
@@ -11,7 +13,6 @@ export function planTaskEdit(teamData, sourceDate, ownerUid, taskId, input, acto
   const source = tasks[sourceDate]?.[ownerUid] || [];
   const task = source.find(item => item.id === taskId);
   if (!task) throw new Error('タスクが削除または移動されています。画面を更新してください。');
-  const period = changes.periodOperation;
   if (period) Object.assign(changes, periodTaskChanges(task, period, actor, sourceDate, ownerUid));
   delete changes.periodOperation;
   const destination = tasks[targetDate]?.[ownerUid] || [];

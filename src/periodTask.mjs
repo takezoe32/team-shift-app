@@ -46,10 +46,19 @@ export const isRepeatOver = (item, today) => isRecurringTask(item) && !!repeatEn
 export function periodTaskChanges(item, operation, actor, sourceDate, ownerUid, now = new Date().toISOString()) {
   if (!item || !actor?.id || actor.role === 'viewer' || actor.readOnly) throw new Error('このタスクを変更できません。');
   const partner = Object.hasOwn(item, 'partnerName');
-  if (!partner && operation.action !== 'set' && !canCompleteTask(item, ownerUid, actor.id, actor.isAdmin)) throw new Error('担当者または管理者が操作できます。');
+  const manage = operation.action === 'set' || operation.action === 'clear';
+  if (!partner && !manage && !canCompleteTask(item, ownerUid, actor.id, actor.isAdmin)) throw new Error('担当者または管理者が操作できます。');
   if (item.completed) throw new Error('このタスクは期間全体が終了しています。');
+  if (manage && !partner && actor.id !== ownerUid && !actor.isAdmin) throw new Error('期間は登録者または管理者が変更できます。');
+  // 日程が確定したとき: the period is removed and the task becomes a single-day task on the chosen day. The 作業終了 records
+  // (dailyWork) and their 申し送り stay as history. A partner task's day is its own date field; a member task is stored
+  // under its day, so planTaskEdit moves it.
+  if (operation.action === 'clear') {
+    if (isRecurringTask(item) || !isPeriodTask(item)) throw new Error('期間が設定されたタスクだけ解除できます。');
+    if (!validDay(operation.date)) throw new Error('確定した日を選んでください。');
+    return { periodStartDate: '', periodEndDate: '', repeat: null, ...(partner ? { date: operation.date } : {}) };
+  }
   if (operation.action === 'set') {
-    if (!partner && actor.id !== ownerUid && !actor.isAdmin) throw new Error('期間は登録者または管理者が変更できます。');
     const start = operation.startDate || sourceDate, end = operation.endDate;
     if (operation.repeat !== undefined && operation.repeat !== null) {
       const repeat = normalizeRepeat(operation.repeat);

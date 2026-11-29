@@ -83,3 +83,33 @@ test('daily-finished member and partner tasks hide only for the recorded day wit
  assert.equal(isDailyWorkFinished({...task,dailyWork:{[nextDay]:{actorName:'翌日の記録'}}},day),false);
  assert.equal(isDailyWorkFinished({dailyWork:{[day]:{}}},day),false);
 });
+test('期間の解除：確定した日だけのタスクに戻し、作業終了の記録と申し送りは残す',()=>{
+ const fixed='2026-10-30';
+ // Member task: the period fields are cleared; the day itself is the key the task is stored under, moved by planTaskEdit.
+ assert.deepEqual(periodTaskChanges(task,{action:'clear',date:fixed},actor,day,'u',now),{periodStartDate:'',periodEndDate:'',repeat:null});
+ const saved={...task,...periodTaskChanges(task,{action:'daily',note:'初日'},actor,day,'u',now)};
+ const plan=planTaskEdit(source(saved).teamData,day,'u','job',{periodOperation:{action:'clear',date:fixed}},actor);
+ assert.deepEqual(plan.teamData.tasks[day].u,[]);
+ const moved=plan.teamData.tasks[fixed].u[0];
+ assert.equal(moved.periodStartDate,'');assert.equal(moved.periodEndDate,'');
+ assert.equal(moved.dailyWork[day].note,'初日');assert.match(moved.updates.at(-1).text,/10月22日 作業終了/);assert.equal(moved.images[0].imageUrl,'photo');
+ assert.equal(taskOnDay(moved,fixed,fixed),true);assert.equal(taskOnDay(moved,fixed,day),false);
+ assert.deepEqual(Object.keys(plan.updates).sort(),[`teamData.tasks.${day}.u`,`teamData.tasks.${fixed}.u`]);
+ // The same day as the stored one: no move, one path.
+ const same=planTaskEdit(source(task).teamData,day,'u','job',{periodOperation:{action:'clear',date:day}},actor);
+ assert.equal(same.teamData.tasks[day].u[0].periodEndDate,'');assert.equal(Object.keys(same.updates).length,1);
+ // Partner task: its day is the item's own date field.
+ const partner={id:'p',partnerName:'会社',subject:'点検',date:day,time:'10:00',periodStartDate:day,periodEndDate:'2026-10-24',dailyWork:{[day]:{note:'初日'}}};
+ assert.deepEqual(periodTaskChanges(partner,{action:'clear',date:fixed},{id:'x',name:'別の人',role:'staff'},day,undefined,now),{periodStartDate:'',periodEndDate:'',repeat:null,date:fixed});
+});
+test('期間の解除：権限・日付・対象の確認',()=>{
+ const clear={action:'clear',date:'2026-10-23'};
+ assert.throws(()=>periodTaskChanges(task,clear,{id:'x',role:'staff'},day,'u',now),/登録者または管理者/);
+ assert.doesNotThrow(()=>periodTaskChanges(task,clear,{id:'x',role:'staff',isAdmin:true},day,'u',now));
+ assert.throws(()=>periodTaskChanges(task,clear,{id:'u',role:'viewer'},day,'u',now),/変更できません/);
+ assert.throws(()=>periodTaskChanges({...task,completed:true},clear,actor,day,'u',now),/終了/);
+ assert.throws(()=>periodTaskChanges(task,{action:'clear',date:''},actor,day,'u',now),/確定した日/);
+ assert.throws(()=>periodTaskChanges(task,{action:'clear',date:'2026-02-30'},actor,day,'u',now),/確定した日/);
+ assert.throws(()=>periodTaskChanges({...task,periodStartDate:'',periodEndDate:''},clear,actor,day,'u',now),/期間が設定/);
+ assert.throws(()=>periodTaskChanges({...task,periodEndDate:'',repeat:{type:'weekly',weekdays:[1]}},clear,actor,day,'u',now),/期間が設定/);
+});
