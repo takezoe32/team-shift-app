@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LEAVE_KINDS, leaveYearMonths, leaveKindSources, summarizeLeave } from '../leaveSummary.mjs';
 
-// 休みの集計 (shift screen): the days of 有給・休み（希望）・冬休み・夏休み per month and in total, over a year from October
+// 休みの集計 (shift screen): the days of 有給・休み（公休と希望休）・冬休み・夏休み per month and in total, over a year from October
 // to the next September. One member at a time (months down the side) or everyone (members down the side, year totals).
 // users: the members of the shift table. initialYear: the year (of its October) that holds the month on screen.
 const Count = ({ value, strong = false }) => <span className={value ? (strong ? 'font-bold text-gray-900' : 'font-bold text-gray-800') : 'text-gray-300'}>{value}</span>;
@@ -20,7 +20,7 @@ export default function LeaveSummary({ shifts, shiftTypes, users, currentUserUid
   const member = users.find(user => user.id === uid);
   const head = <tr className="bg-gray-50 text-xs text-gray-600">
     <th className="border-b border-gray-200 px-2 py-2 text-left font-bold">{member ? '月' : 'メンバー'}</th>
-    {LEAVE_KINDS.map(kind => <th key={kind.key} className="border-b border-gray-200 px-1 py-2 font-bold">{kind.key === 'wish' ? <>休み<br/>（希望）</> : kind.label}</th>)}
+    {LEAVE_KINDS.map(kind => <th key={kind.key} className="border-b border-gray-200 px-1 py-2 font-bold">{kind.key === 'off' ? <>休み<br/><span className="text-[10px] font-normal">（希望休含む）</span></> : kind.label}</th>)}
     <th className="border-b border-gray-200 px-1 py-2 font-bold">計</th>
   </tr>;
   const counts = (count, strong) => <>{LEAVE_KINDS.map(kind => <td key={kind.key} className={cell}><Count value={count[kind.key]} strong={strong}/></td>)}<td className={cell + ' bg-gray-50'}><Count value={count.total} strong={strong}/></td></>;
@@ -56,7 +56,7 @@ export default function LeaveSummary({ shifts, shiftTypes, users, currentUserUid
         <div className="rounded-xl bg-gray-50 p-3 text-xs text-gray-600">
           <p className="font-bold text-gray-700">数えているシフト</p>
           <ul className="mt-1 space-y-0.5">{LEAVE_KINDS.map(kind => <li key={kind.key}>{kind.label}：{sources[kind.key].length ? sources[kind.key].map(label => '「' + label + '」').join('') : <span className="font-bold text-orange-700">当てはまるシフトの種類がありません</span>}</li>)}</ul>
-          <p className="mt-1">ふつうの「休み」や出勤・講習などは数えていません。</p>
+          <p className="mt-1">「休み」は、ふつうの休み（公休）と希望休を合わせた日数です。出勤・講習などは数えていません。</p>
         </div>
       </div>
     </div>
