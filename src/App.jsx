@@ -34,6 +34,8 @@ import BarcodeScannerModal from './components/BarcodeScannerModal';
 import InventoryProductSearch from './components/InventoryProductSearch';
 import CalendarBlocks from './components/CalendarBlocks';
 import LeaveSummary from './components/LeaveSummary';
+import ShiftColorPicker from './components/ShiftColorPicker';
+import { SHIFT_COLORS } from './shiftColors.mjs';
 import { leaveYearOf } from './leaveSummary.mjs';
 import CalendarGroupList from './components/CalendarGroupList';
 import { splitCalendarList } from './calendarGroups.mjs';
@@ -251,17 +253,6 @@ const DEFAULT_SHIFT_TYPES = [
   { id: 'winter', label: '冬休', color: 'bg-purple-100 text-purple-700 border-purple-200' },
   { id: 'course', label: '講習', color: 'bg-teal-100 text-teal-700 border-teal-200' },
   { id: 'none', label: '未定', color: 'bg-gray-100 text-gray-500 border-gray-200' }
-];
-
-const COLOR_PRESETS = [
-  'bg-orange-100 text-orange-700 border-orange-200',
-  'bg-blue-100 text-blue-700 border-blue-200',
-  'bg-purple-100 text-purple-700 border-purple-200',
-  'bg-indigo-100 text-indigo-700 border-indigo-200',
-  'bg-green-100 text-green-700 border-green-200',
-  'bg-pink-100 text-pink-700 border-pink-200',
-  'bg-teal-100 text-teal-700 border-teal-200',
-  'bg-red-50 text-red-600 border-red-100'
 ];
 
 const DEFAULT_ROLE_NAMES = {
@@ -1840,8 +1831,10 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
 
   const [showAddShiftForm, setShowAddShiftForm] = useState(false);
   const [newShiftLabel, setNewShiftLabel] = useState('');
-  const [newShiftColor, setNewShiftColor] = useState(COLOR_PRESETS[0]);
-  useEditGuard(!!editingUserId || (showAddForm && !!(newUserName.trim() || newUserEmail.trim() || !newUserShiftEligible || newUserRole !== ((roles.staff ? 'staff' : Object.keys(roles).find(key => key !== 'viewer')) || 'viewer'))) || (showAddRoleForm && !!(newRoleName.trim() || newRoleLevel !== 10)) || (showAddShiftForm && !!(newShiftLabel.trim() || newShiftColor !== COLOR_PRESETS[0])));
+  const [newShiftColor, setNewShiftColor] = useState(SHIFT_COLORS[0]);
+  // The registered shift name whose colour list is open (null = none).
+  const [colorShiftId, setColorShiftId] = useState(null);
+  useEditGuard(!!editingUserId || (showAddForm && !!(newUserName.trim() || newUserEmail.trim() || !newUserShiftEligible || newUserRole !== ((roles.staff ? 'staff' : Object.keys(roles).find(key => key !== 'viewer')) || 'viewer'))) || (showAddRoleForm && !!(newRoleName.trim() || newRoleLevel !== 10)) || (showAddShiftForm && !!(newShiftLabel.trim() || newShiftColor !== SHIFT_COLORS[0])));
 
   const moveUserOrder = (index, direction) => {
     const newOrderedList = [...sortedUsers];
@@ -1858,6 +1851,10 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
 
   const handleLabelChange = (id, newLabel) => {
     updateShiftTypes(shiftTypes.map(s => s.id === id ? { ...s, label: newLabel } : s));
+  };
+
+  const handleColorChange = (id, color) => {
+    updateShiftTypes(shiftTypes.map(s => s.id === id ? { ...s, color } : s));
   };
 
   const handleAddShift = () => {
@@ -2055,15 +2052,8 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
               />
               <div>
                 <span className="text-xs text-gray-500 block mb-1.5">カラー選択:</span>
-                <div className="flex flex-wrap gap-2">
-                  {COLOR_PRESETS.map((color, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setNewShiftColor(color)}
-                      className={`w-7 h-7 rounded-full border-2 ${color} ${newShiftColor === color ? 'ring-2 ring-blue-500 ring-offset-1' : 'opacity-70'}`}
-                    />
-                  ))}
-                </div>
+                <ShiftColorPicker value={newShiftColor} onChange={setNewShiftColor}/>
+                <p className="mt-2 text-xs text-gray-600">見本：<span className={`inline-block min-w-16 rounded-md border px-2 py-1.5 text-center text-xs font-bold ${newShiftColor}`}>{newShiftLabel.trim() || 'シフト名'}</span></p>
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <button 
@@ -2077,12 +2067,13 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
             </div>
           )}
 
+          <p className="mb-3 text-xs text-gray-600">色の付いた名前を押すと、色を変えられます。</p>
           <div className="space-y-3">
             {shiftTypes.filter(s => s.id !== 'none').map(shift => (
-              <div key={shift.id} className="flex items-center gap-3">
-                <div className={`w-16 text-center text-xs py-1.5 rounded-md font-bold ${shift.color}`}>
+              <div key={shift.id}><div className="flex items-center gap-3">
+                <button type="button" aria-expanded={colorShiftId === shift.id} aria-label={`${shift.label}の色を変える`} title="色を変える" onClick={() => setColorShiftId(colorShiftId === shift.id ? null : shift.id)} className={`w-16 min-h-9 shrink-0 text-center text-xs py-1.5 rounded-md border font-bold ${shift.color}`}>
                   {shift.label}
-                </div>
+                </button>
                 <input 
                   type="text" 
                   value={shift.label}
@@ -2090,6 +2081,8 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
                   className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
                 <ActionIconButton action="delete" onClick={() => handleDeleteShift(shift.id)} title="シフトを削除" className=""/>
+              </div>
+              {colorShiftId === shift.id && <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2"><ShiftColorPicker value={shift.color} onChange={color => handleColorChange(shift.id, color)}/><p className="text-xs text-gray-600">選ぶとすぐに保存され、シフト表やカレンダーの色も変わります。</p><button type="button" onClick={() => setColorShiftId(null)} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-700">閉じる</button></div>}
               </div>
             ))}
           </div>
