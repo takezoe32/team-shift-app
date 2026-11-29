@@ -22,7 +22,7 @@ import TaskPeriodPanel from './components/TaskPeriodPanel';
 import PartnerNameSettings from './components/PartnerNameSettings';
 import TaskKindTabs from './components/TaskKindTabs';
 import TaskRepeatFields from './components/TaskRepeatFields';
-import { isPeriodTask, taskOnDay, periodTaskChanges, taskDisplayDay, isTaskPast, isDailyWorkFinished, isRecurringTask, isRepeatOver, normalizeRepeat, repeatLabel } from './periodTask.mjs';
+import { isPeriodTask, taskOnDay, periodTaskChanges, taskDisplayDay, isTaskPast, isDailyWorkFinished, isRecurringTask, isRepeatOver, normalizeRepeat } from './periodTask.mjs';
 import { japanToday, japanTime, japanDateTime, calendarDate } from './japanTime.mjs';
 import DateInput from './components/DateInput';
 import { taskCompletionActor, completionActorName } from './taskCompletionActor.mjs';
@@ -54,6 +54,9 @@ import { canCompleteTask } from './taskCompletionPermission.mjs';
 import QuarterHourTime from './components/QuarterHourTime';
 import { newTaskAssignees } from './newTaskAssignees.mjs';
 import QuickEntry from './components/QuickEntry';
+import MoreFields from './components/MoreFields';
+import AssigneeFold from './components/AssigneeFold';
+import { filledLabels } from './assigneeSummary.mjs';
 import { establishReportSession, endReportSession } from './dailyReportApi.mjs';
 import { planPartnerTaskAction } from './partnerTaskActions.mjs';
 import DailyReportPanel from './components/DailyReportPanel';
@@ -1374,6 +1377,8 @@ const DailyDetailView = ({
 }) => {
   const [newAssigneeIds, setNewAssigneeIds] = useState(null);
   const [quickTaskOpen, setQuickTaskOpen] = useState(initialQuick);
+  // The optional entries of the entry form are folded until 「ほかの項目も入力する」 is pressed.
+  const [taskMoreOpen, setTaskMoreOpen] = useState(false);
   const [newTaskSubject, setNewTaskSubject] = useState('');
   const [newTaskDate, setNewTaskDate] = useState(null);
   const [newTaskPeriodEnd, setNewTaskPeriodEnd] = useState('');
@@ -1568,6 +1573,7 @@ const DailyDetailView = ({
       setNewTaskProductId('');
       setNewTaskProductQuantity('1');
       setProductSearchKey(key => key + 1);
+      setTaskMoreOpen(false);
       clearNewTaskImage();
       return true;
     } catch (error) {
@@ -1598,6 +1604,23 @@ const DailyDetailView = ({
     else if (kind === 'memo') { setNewTaskVisibility('private'); setNewTaskSubject(''); setNewTaskEndTime(''); }
     else setNewTaskVisibility('public');
   }}/>;
+  // The entry form, the same on the 登録・終了 screen and on the list screen: the required entries first, the optional ones folded.
+  const taskValidate = () => !taskRegistrationDate ? '日付を選択してください。' : newTaskVisibility !== 'private' && !taskAssigneeIds.length ? '担当者を1人以上選んでください。' : newTaskVisibility !== 'private' && !newTaskSubject.trim() ? 'どこで？どんな内容？を入力してください。' : newTaskVisibility === 'private' && !newTaskText.trim() && !newTaskImage ? '個人メモか写真を追加してください。' : '';
+  const taskFields = <>
+    {newTaskVisibility !== 'private'
+      ? <label className="block font-bold">どこで？どんな内容？<RequiredBadge filled={taskSubjectFilled}/><input type="text" value={newTaskSubject} onChange={e => setNewTaskSubject(e.target.value)} placeholder="例：1階ロビーの電球交換" disabled={isUploading} className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(taskSubjectFilled)}/></label>
+      : <><label className="block font-bold">個人メモ（内容か写真）<RequiredBadge filled={taskMemoFilled}/><textarea rows={4} value={newTaskText} onChange={e => setNewTaskText(e.target.value)} placeholder="個人メモを入力" disabled={isUploading} className={'w-full mt-2 border rounded-xl p-3 text-base ' + requiredBox(taskMemoFilled)}/></label><ImagePicker files={newTaskImages} onChange={setNewTaskImages} disabled={isUploading}/></>}
+    {newTaskVisibility !== 'private' && <AssigneeFold key={'assignee' + productSearchKey} users={sortedUsers} roles={roles} value={taskAssigneeIds} onChange={setNewAssigneeIds} selfId={currentUserUid} disabled={isUploading}/>}
+    <label className="block font-bold">日付<RequiredBadge filled={!!taskRegistrationDate}/><DateInput aria-label="タスクの登録日" value={taskRegistrationDate} onChange={e => setNewTaskDate(e.target.value)} disabled={isUploading} required className={'block w-full min-h-12 mt-2 border rounded-xl p-3 text-base ' + requiredBox(!!taskRegistrationDate)}/></label>
+    {newTaskVisibility !== 'private' && <MoreFields open={taskMoreOpen} onToggle={() => setTaskMoreOpen(!taskMoreOpen)} items="重要・詳しい内容・写真や書類・繰り返し・作業期間・終了予定時間・使用する商品" filled={filledLabels([['重要', newTaskImportant], ['詳しい内容', newTaskText.trim()], ['添付' + newTaskImages.length + '件', newTaskImages.length], [newTaskRepeat ? '繰り返し' : '作業期間', newTaskRepeat || newTaskPeriodEnd], ['終了予定時間', newTaskEndTime], ['使用する商品', newTaskProductId]])}>
+      <ImportantToggle value={newTaskImportant} onChange={setNewTaskImportant} disabled={isUploading}/>
+      <label className="block font-bold">詳しい内容<textarea rows={3} value={newTaskText} onChange={e => setNewTaskText(e.target.value)} placeholder="例：1階ロビーの電球を交換する" disabled={isUploading} className="w-full mt-2 border border-gray-300 rounded-xl bg-white p-3 text-base"/></label>
+      <ImagePicker files={newTaskImages} onChange={setNewTaskImages} disabled={isUploading}/>
+      <TaskRepeatFields repeat={newTaskRepeat} onRepeat={setNewTaskRepeat} periodEnd={newTaskPeriodEnd} onPeriodEnd={setNewTaskPeriodEnd} min={taskRegistrationDate} disabled={isUploading} labelClassName="block font-bold"/>
+      <QuarterHourTime label="終了予定時間" value={newTaskEndTime} onChange={setNewTaskEndTime} disabled={isUploading}/>
+      <div className="space-y-2"><div><span className="block font-bold mb-1">使用する商品</span><InventoryProductSearch key={productSearchKey} items={inventoryItems} disabled={isUploading} selectedId={newTaskProductId} onSelect={item => setNewTaskProductId(item?.id || '')} unavailable={item => Number(item.stock || 0) <= 0 ? '在庫なし' : ''}/></div><label className="flex items-center gap-2 text-sm">使用数量<input type="number" min="1" step="1" value={newTaskProductQuantity} onChange={e => setNewTaskProductQuantity(e.target.value)} disabled={isUploading} className="min-h-11 w-24 rounded-lg border border-gray-300 bg-white px-2 text-center text-base"/></label></div>
+    </MoreFields>}
+  </>;
   const taskItemProps = { selectedDate, selectedUserUid, currentUserUid, currentUser, isAdmin, selectedTaskId, setSelectedTaskId, setPastFinishConfirmTaskKey, updateTaskAssignees, updateTaskText, toggleTask, sortedUsers, inventoryItems, users, pastFinishConfirmTaskKey, deletingTaskId, handleDeleteDailyTask };
 
   return (
@@ -1632,56 +1655,24 @@ const DailyDetailView = ({
         {/* スマホで使いやすいよう、タスク入力欄を一覧の上へ移動 */}
         <div className="bg-white border-b border-gray-200 p-3 shrink-0 shadow-sm">
           <div className="max-w-3xl mx-auto">
-<button type="button" disabled={isUploading} onClick={() => setQuickTaskOpen(true)} className="w-full min-h-14 mb-4 rounded-xl bg-blue-50 border-2 border-blue-500 text-blue-700 text-lg font-bold">かんたん入力（タスク）</button>
-{quickTaskOpen && <QuickEntry header={kindTabs} hasDraft={!!(newTaskImportant || newTaskSubject.trim() || newTaskText.trim() || newTaskEndTime || newTaskProductId || newTaskImages.length)} tasksContent={<div className="space-y-3">{[...unfinishedPastTasks, ...selectedDateActiveTasks].length ? [...unfinishedPastTasks, ...selectedDateActiveTasks].map(task => <DailyTaskItem key={`${task.taskDate}-${task.ownerUid}-${task.id}`} {...taskItemProps} task={task}/>) : <p className="rounded-xl bg-white border p-5">この担当者の未終了タスクはありません。</p>}</div>} tasksDescription={`${selectedDate} ／ ${users[selectedUserUid]?.name || ''} のタスクと過去の未終了タスクです。終わった作業の「タスクを終了」を押してください。`} title="タスクのかんたん入力" onClose={() => setQuickTaskOpen(false)} onSave={handleAddTask}
-steps={[
-{title:'何をしますか？何をしましたか？', content:<>
-<p>登録日：{taskRegistrationDate || '日付を選択してください'}</p>
-<p>{newTaskVisibility === 'private' ? '自分だけの個人メモ' : 'みんなに公開するタスク'}</p>
-{newTaskVisibility !== 'private' && <ImportantToggle value={newTaskImportant} onChange={setNewTaskImportant} disabled={isUploading}/>}
-{newTaskVisibility !== 'private' && <label className="block font-bold">どこで？どんな内容？<RequiredBadge filled={taskSubjectFilled}/><input type="text" value={newTaskSubject} onChange={e => setNewTaskSubject(e.target.value)} placeholder="例：1階ロビーの電球交換" className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(taskSubjectFilled)}/></label>}
-<label className="block font-bold">{newTaskVisibility === 'private' ? <>個人メモ（内容か写真）<RequiredBadge filled={taskMemoFilled}/></> : '詳しい内容（任意）'}<textarea rows={4} value={newTaskText} onChange={e => setNewTaskText(e.target.value)} placeholder="例：1階ロビーの電球を交換する" className={'w-full mt-2 border rounded-xl p-3 text-base ' + (newTaskVisibility === 'private' ? requiredBox(taskMemoFilled) : 'border-gray-300')}/></label>
-<ImagePicker files={newTaskImages} onChange={setNewTaskImages} disabled={isUploading}/>
-{newTaskVisibility !== 'private' && <fieldset className="my-4"><legend className="font-bold text-base">担当者（複数選べます）<RequiredBadge filled={taskAssigneeFilled}/></legend><p className="text-sm text-gray-500 my-2">担当する人の名前をすべて選んでください。</p><AssigneeSelectAll users={sortedUsers} roles={roles} value={taskAssigneeIds} onChange={setNewAssigneeIds} disabled={isUploading} className="mb-2 text-base"/><div className="flex flex-wrap gap-2">{sortedUsers.map(user => <label key={user.id} className={`flex items-center gap-2 min-h-12 px-3 border-2 rounded-xl text-base ${taskAssigneeIds.includes(user.id) ? 'bg-blue-50 border-blue-500' : 'border-gray-200'}`}><input type="checkbox" checked={taskAssigneeIds.includes(user.id)} onChange={e => setNewAssigneeIds(e.target.checked ? [...taskAssigneeIds, user.id] : taskAssigneeIds.filter(id => id !== user.id))}/>{user.name}</label>)}</div></fieldset>}
-<label className="block text-sm font-bold">日付<RequiredBadge filled={!!taskRegistrationDate}/><DateInput aria-label="タスクの登録日" value={taskRegistrationDate} onChange={e => setNewTaskDate(e.target.value)} disabled={isUploading} required className={'block w-full min-h-12 mt-1 border rounded-xl p-3 text-base ' + requiredBox(!!taskRegistrationDate)}/></label>{newTaskVisibility !== 'private' && <TaskRepeatFields repeat={newTaskRepeat} onRepeat={setNewTaskRepeat} periodEnd={newTaskPeriodEnd} onPeriodEnd={setNewTaskPeriodEnd} min={taskRegistrationDate} disabled={isUploading}/>}
-{newTaskVisibility !== 'private' && <QuarterHourTime label="終了予定時間" value={newTaskEndTime} onChange={setNewTaskEndTime} disabled={isUploading}/>}
-<RequiredSummary missing={taskMissing}/>
-</>, validate:() => !taskRegistrationDate ? '日付を選択してください。' : newTaskVisibility !== 'private' && !taskAssigneeIds.length ? '担当者を1人以上選んでください。' : newTaskVisibility !== 'private' && !newTaskSubject.trim() ? 'どこで？どんな内容？を入力してください。' : newTaskVisibility === 'private' && !newTaskText.trim() && !newTaskImage ? '個人メモか写真を追加してください。' : ''}
-]}
-summary={[[ '重要', newTaskVisibility !== 'private' && newTaskImportant ? '重要' : 'なし' ], [ '登録日', taskRegistrationDate ], ['繰り返し・期間', newTaskVisibility !== 'private' && newTaskRepeat ? repeatLabel(newTaskRepeat) + (newTaskPeriodEnd ? '（' + newTaskPeriodEnd.replaceAll('-', '/') + 'まで）' : '（終了日なし）') : newTaskPeriodEnd ? '〜' + newTaskPeriodEnd : '単日タスク'], ['担当', newTaskVisibility === 'private' ? users[selectedUserUid]?.name : taskAssigneeIds.map(id => users[id]?.name).filter(Boolean).join('・')], ['公開範囲', newTaskVisibility === 'private' ? '自分だけの個人メモ' : 'みんなに公開'], ['どこで？どんな内容？', newTaskSubject], ['内容', newTaskText], ['終了予定', newTaskEndTime], ['使用する商品', newTaskProductId ? inventoryProductLabel(inventoryItems.find(item => item.id === newTaskProductId) || {}) + ' × ' + newTaskProductQuantity : 'なし'], ['写真・動画', newTaskImages.length + '件']]}
+<button type="button" disabled={isUploading} onClick={() => setQuickTaskOpen(true)} className="w-full min-h-14 mb-4 rounded-xl bg-blue-50 border-2 border-blue-500 text-blue-700 text-lg font-bold">登録・終了の画面に切り替える</button>
+{quickTaskOpen && <QuickEntry header={kindTabs} hasDraft={!!(newTaskImportant || newTaskSubject.trim() || newTaskText.trim() || newTaskEndTime || newTaskProductId || newTaskImages.length)} tasksContent={<div className="space-y-3">{[...unfinishedPastTasks, ...selectedDateActiveTasks].length ? [...unfinishedPastTasks, ...selectedDateActiveTasks].map(task => <DailyTaskItem key={`${task.taskDate}-${task.ownerUid}-${task.id}`} {...taskItemProps} task={task}/>) : <p className="rounded-xl bg-white border p-5">この担当者の未終了タスクはありません。</p>}</div>} tasksDescription={`${selectedDate} ／ ${users[selectedUserUid]?.name || ''} のタスクと過去の未終了タスクです。終わった作業の「タスクを終了」を押してください。`} title="タスクの登録" switchLabel="日付・メンバー別の一覧画面に切り替える" validate={taskValidate} onClose={() => setQuickTaskOpen(false)} onSave={handleAddTask}
+form={<>{taskFields}<RequiredSummary missing={taskMissing}/><TaskSaveProgress progress={taskUploadProgress}/></>}
 />}
             {kindTabs}
 
-            <div className="space-y-2 mb-2">
-              {newTaskVisibility !== 'private' && <ImportantToggle value={newTaskImportant} onChange={setNewTaskImportant} disabled={isUploading}/>}
-              {newTaskVisibility !== 'private' && <label className="block text-sm font-bold">どこで？どんな内容？<RequiredBadge filled={taskSubjectFilled}/><input type="text" value={newTaskSubject} onChange={e=>setNewTaskSubject(e.target.value)} placeholder="例：1階ロビーの電球交換" className={'w-full mt-1 border rounded-xl px-3 py-2.5 text-sm ' + requiredBox(taskSubjectFilled)} disabled={isUploading}/></label>}
-              <label className="block text-sm font-bold">日付<RequiredBadge filled={!!taskRegistrationDate}/><DateInput aria-label="タスクの登録日" value={taskRegistrationDate} onChange={e => setNewTaskDate(e.target.value)} disabled={isUploading} required className={'block w-full min-h-12 mt-1 border rounded-xl p-3 text-base ' + requiredBox(!!taskRegistrationDate)}/></label>{newTaskVisibility !== 'private' && <TaskRepeatFields repeat={newTaskRepeat} onRepeat={setNewTaskRepeat} periodEnd={newTaskPeriodEnd} onPeriodEnd={setNewTaskPeriodEnd} min={taskRegistrationDate} disabled={isUploading}/>}
-              {newTaskVisibility !== 'private' && <label className="flex items-center gap-2 text-xs text-gray-600"><span className="font-bold">終了予定時刻</span><div className="flex items-center gap-1"><select aria-label="終了予定時刻の時" value={newTaskEndTime ? newTaskEndTime.split(':')[0] : ''} onChange={e=>setNewTaskEndTime(e.target.value ? e.target.value+':'+((newTaskEndTime||'').split(':')[1]||'00') : '')} className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm" disabled={isUploading}><option value="">時</option>{Array.from({length:24},(_,i)=>String(i).padStart(2,'0')).map(v=><option key={v} value={v}>{v}</option>)}</select><span>:</span><select aria-label="終了予定時刻の分" value={newTaskEndTime ? newTaskEndTime.split(':')[1] : ''} onChange={e=>setNewTaskEndTime(((newTaskEndTime||'').split(':')[0]||'00')+':'+e.target.value)} className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm" disabled={isUploading}><option value="">分</option>{['00','15','30','45'].map(v=><option key={v} value={v}>{v}</option>)}</select></div></label>}
-              {newTaskVisibility !== 'private' && <div className="space-y-2"><div className="block text-xs text-gray-600"><span className="block font-bold mb-1">使用する商品（任意）</span><InventoryProductSearch key={productSearchKey} items={inventoryItems} disabled={isUploading} selectedId={newTaskProductId} onSelect={item=>setNewTaskProductId(item?.id || '')} unavailable={item=>Number(item.stock||0)<=0?'在庫なし':''}/></div><div className="flex gap-2"><label className="flex-1 text-xs text-gray-600 flex items-center gap-2">使用数量<input type="number" min="1" step="1" value={newTaskProductQuantity} onChange={e=>setNewTaskProductQuantity(e.target.value)} className="min-h-10 w-20 rounded-lg border border-gray-200 px-2 text-center text-sm"/></label></div></div>}
-            </div>
+            <div className="space-y-4 mb-3">{taskFields}</div>
             <div className="flex flex-col gap-2 items-stretch">
-              <label className="block text-sm font-bold">{newTaskVisibility === 'private' ? <>個人メモ（内容か写真）<RequiredBadge filled={taskMemoFilled}/></> : '詳しい内容（任意）'}<textarea
-                value={newTaskText}
-                onChange={(e) => setNewTaskText(e.target.value)}
-                placeholder={newTaskVisibility === 'private' ? '個人メモを入力' : '内容・申し送りを入力'}
-                className={'w-full mt-1 border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-shadow resize-y ' + (newTaskVisibility === 'private' ? requiredBox(taskMemoFilled) : 'bg-gray-50 border-gray-200')}
-                rows={2}
-                style={{ minHeight: '52px', maxHeight: '160px' }}
-                disabled={isUploading}
-              /></label>
-              <ImagePicker files={newTaskImages} onChange={setNewTaskImages} disabled={isUploading}/>
-{newTaskVisibility !== 'private' && <fieldset className="my-4"><legend className="font-bold text-base">担当者（複数選べます）<RequiredBadge filled={taskAssigneeFilled}/></legend><p className="text-sm text-gray-500 my-2">担当する人の名前をすべて選んでください。</p><AssigneeSelectAll users={sortedUsers} roles={roles} value={taskAssigneeIds} onChange={setNewAssigneeIds} disabled={isUploading} className="mb-2 text-base"/><div className="flex flex-wrap gap-2">{sortedUsers.map(user => <label key={user.id} className={`flex items-center gap-2 min-h-12 px-3 border-2 rounded-xl text-base ${taskAssigneeIds.includes(user.id) ? 'bg-blue-50 border-blue-500' : 'border-gray-200'}`}><input type="checkbox" checked={taskAssigneeIds.includes(user.id)} onChange={e => setNewAssigneeIds(e.target.checked ? [...taskAssigneeIds, user.id] : taskAssigneeIds.filter(id => id !== user.id))}/>{user.name}</label>)}</div></fieldset>}
               <RequiredSummary missing={taskMissing}/>
               <button type="button"
                 onClick={handleAddTask}
                 disabled={isUploading || (newTaskVisibility === 'private' ? (!newTaskText.trim() && !newTaskImage) : !newTaskSubject.trim())}
                 className="shrink-0 bg-blue-600 text-white px-4 py-3 rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:bg-gray-400 transition-colors shadow-sm active:scale-95 font-bold text-sm flex items-center gap-1.5"
               >
-                {isUploading ? <Loader2 size={18} className="animate-spin"/> : <Save size={18}/>} 保存
+                {isUploading ? <Loader2 size={18} className="animate-spin"/> : <Save size={18}/>} 登録する
               </button>
             </div>
             <TaskSaveProgress progress={taskUploadProgress}/>
-            <p className="text-[10px] text-gray-400 mt-1.5">Enterで改行。保存は「保存」ボタン。画像・動画を追加できます。</p>
           </div>
         </div>
 
@@ -2367,6 +2358,9 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, []);
   const [quickPartnerOpen, setQuickPartnerOpen] = useState(initialQuick);
+  const [partnerMoreOpen, setPartnerMoreOpen] = useState(false);
+  // Bumped after a save so the 担当者 fold starts again from its first state.
+  const [partnerFormKey, setPartnerFormKey] = useState(0);
   const [date, setDate] = useState(japanToday());
   const [timeHour, setTimeHour] = useState('');
   const [timeMinute, setTimeMinute] = useState('');
@@ -2502,6 +2496,7 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
       setPartnerName(''); setPartnerPeriodEnd(''); setPartnerRepeat(null);
       setPartnerAssignees([]);
       setNewPartnerImages([]);
+      setPartnerMoreOpen(false); setPartnerFormKey(key => key + 1);
       return true;
 
     } catch (error) {
@@ -2585,26 +2580,24 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
 
       <div className="p-4 max-w-2xl mx-auto space-y-4">
         <div ref={partnerFormRef} tabIndex={-1} role="region" aria-label={editingItemId ? "パートナータスク編集フォーム" : "パートナータスク登録フォーム"} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 space-y-3 scroll-mt-4">
-{!editingItemId && <button type="button" disabled={isSaving} onClick={() => setQuickPartnerOpen(true)} className="w-full min-h-14 mb-4 rounded-xl bg-blue-50 border-2 border-blue-500 text-blue-700 text-lg font-bold">かんたん入力（パートナータスク）</button>}
+{!editingItemId && <button type="button" disabled={isSaving} onClick={() => setQuickPartnerOpen(true)} className="w-full min-h-14 mb-4 rounded-xl bg-blue-50 border-2 border-blue-500 text-blue-700 text-lg font-bold">登録・終了の画面に切り替える</button>}
 {kindTabs}
-{quickPartnerOpen && <QuickEntry header={kindTabs} hasDraft={!!(partnerImportant || partnerName || subject.trim() || content.trim() || timeHour || assigneeUid || newPartnerImages.length)} tasksContent={<div className="space-y-3">{activePartnerItems.length ? activePartnerItems.map(renderPartnerItem) : <p className="rounded-xl bg-white border p-5">未終了のパートナータスクはありません。</p>}</div>} tasksDescription="終わった作業の「タスクを終了」を押してください。" title="パートナータスクのかんたん入力" onClose={() => setQuickPartnerOpen(false)} onSave={handleSave}
-steps={[
-{title:'どの会社に、何をお願いしますか？', content:<>
-<ImportantToggle value={partnerImportant} onChange={setPartnerImportant} disabled={isSaving}/>
+{quickPartnerOpen && <QuickEntry header={kindTabs} hasDraft={!!(partnerImportant || partnerName || subject.trim() || content.trim() || timeHour || assigneeUid || newPartnerImages.length)} tasksContent={<div className="space-y-3">{activePartnerItems.length ? activePartnerItems.map(renderPartnerItem) : <p className="rounded-xl bg-white border p-5">未終了のパートナータスクはありません。</p>}</div>} tasksDescription="終わった作業の「タスクを終了」を押してください。" title="パートナータスクの登録" switchLabel="すべてのパートナータスクの一覧画面に切り替える" validate={() => !partnerName.trim() || !subject.trim() ? 'パートナー名と「どこ？で何を？」を入力してください。' : !date || !time || !assigneeUid ? '日付・開始時間・担当者を選んでください。' : ''} onClose={() => setQuickPartnerOpen(false)} onSave={handleSave}
+form={<>
 <label className="block font-bold">パートナー名<RequiredBadge filled={partnerRequired[0][1]}/><input list="quick-partner-names" value={partnerName} onChange={e => setPartnerName(e.target.value)} placeholder="例：〇〇設備" className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(partnerRequired[0][1])}/><datalist id="quick-partner-names">{(partnerNames || []).map(name => <option key={name} value={name}/>)}</datalist></label>
 <label className="block font-bold">どこ？で何を？<RequiredBadge filled={partnerRequired[1][1]}/><input type="text" value={subject} onChange={e => setSubject(e.target.value)} placeholder="例：1階ロビーでエアコン点検" className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(partnerRequired[1][1])}/></label>
-<RequiredSummary missing={missingRequired(partnerRequired.slice(0, 2))}/>
-</>, validate:() => !partnerName.trim() || !subject.trim() ? 'パートナー名と「どこ？で何を？」を入力してください。' : ''},
-{title:'いつ、誰が担当しますか？', content:<>
-<label className="block font-bold">日付<RequiredBadge filled={!!date}/><DateInput value={date} onChange={e => setDate(e.target.value)} placeholder="" className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(!!date)}/></label><TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} labelClassName="block font-bold" inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>
+<label className="block font-bold">日付<RequiredBadge filled={!!date}/><DateInput value={date} onChange={e => setDate(e.target.value)} placeholder="" className={'w-full min-h-14 mt-2 border rounded-xl p-3 text-base ' + requiredBox(!!date)}/></label>
 <fieldset><legend className="font-bold">開始時間（15分刻み）<RequiredBadge filled={!!time}/></legend><div className="flex items-center gap-2 mt-2"><select aria-label="開始時間の時" value={timeHour} onChange={e => setTimeHour(e.target.value)} className={'flex-1 min-h-14 border rounded-xl p-3 text-base ' + requiredBox(!!timeHour)}><option value="">時を選択</option>{Array.from({length:24}, (_, h) => String(h).padStart(2, '0')).map(h => <option key={h} value={h}>{h}時</option>)}</select><select aria-label="開始時間の分" value={timeMinute} onChange={e => setTimeMinute(e.target.value)} className={'flex-1 min-h-14 border rounded-xl p-3 text-base ' + requiredBox(!!timeMinute)}><option value="">分を選択</option>{['00', '15', '30', '45'].map(m => <option key={m} value={m}>{m}分</option>)}</select></div></fieldset>
-<AssigneePicker users={sortedUsers} value={partnerAssignees} onChange={setPartnerAssignees} disabled={isSaving}/>
+<AssigneeFold key={partnerFormKey} users={sortedUsers} value={partnerAssignees} onChange={setPartnerAssignees} selfId={currentUser?.id} disabled={isSaving}/>
+<MoreFields open={partnerMoreOpen} onToggle={() => setPartnerMoreOpen(!partnerMoreOpen)} items="重要・詳しい内容・写真や書類・繰り返し・作業期間・終了予定時間" filled={filledLabels([['重要', partnerImportant], ['詳しい内容', content.trim()], ['添付' + newPartnerImages.length + '件', newPartnerImages.length], [partnerRepeat ? '繰り返し' : '作業期間', partnerRepeat || partnerPeriodEnd], ['終了予定時間', endTime]])}>
+<ImportantToggle value={partnerImportant} onChange={setPartnerImportant} disabled={isSaving}/>
+<label className="block font-bold">詳しい内容<textarea rows={3} value={content} onChange={e => setContent(e.target.value)} placeholder="例：1階ロビーの電球を交換する" className="w-full mt-2 border border-gray-300 rounded-xl bg-white p-3 text-base"/></label>
+<ImagePicker files={newPartnerImages} onChange={setNewPartnerImages} disabled={isSaving}/>
+<TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} labelClassName="block font-bold" inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>
 <QuarterHourTime label="終了予定時間" value={endTime} onChange={setEndTime}/>
-<RequiredSummary missing={missingRequired(partnerRequired.slice(2))}/>
-</>,validate:() => !date || !time || !assigneeUid ? '日付・開始時間・担当者を選んでください。' : ''},
-{title:'お願いする内容を教えてください', content:<><label className="block font-bold">詳しい内容（任意）<textarea rows={4} value={content} onChange={e => setContent(e.target.value)} placeholder="例：1階ロビーの電球を交換する" className="w-full mt-2 border border-gray-300 rounded-xl p-3 text-base"/></label><ImagePicker files={newPartnerImages} onChange={setNewPartnerImages} disabled={isSaving}/></>}
-]}
-summary={[[ '重要', partnerImportant ? '重要' : 'なし' ], [ 'パートナー名', partnerName ], ['どこ？で何を？', subject], ['日付', date], ['開始時間', time], ['終了予定', endTime], ['担当者', partnerAssignees.map(id => (sortedUsers || []).find(user => user.id === id)?.name).filter(Boolean).join('・')], ['内容', content], ['写真・動画', newPartnerImages.length + '件']]}
+</MoreFields>
+<RequiredSummary missing={missingRequired(partnerRequired)}/><TaskSaveProgress progress={partnerUploadProgress}/>
+</>}
 />}
           {editingItemId && (
             <div className="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-xl px-3 py-2">
