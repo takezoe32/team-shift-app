@@ -6,6 +6,8 @@ import { RequiredBadge } from './RequiredField';
 // title: the task. warning: what finishing means for a period or repeating task. onDone(note) / onCancel().
 // The dark area around the dialog does not close it, so a slip of the finger does not lose what was typed.
 // On a phone the dialog sits at the top and the buttons come right under the input, so the keyboard does not cover them.
+// It is the top layer of the app (tests/finish-note.test.mjs): the 登録・終了 screen (QuickEntry) is a high layer with its
+// own 「タスクを終了」 buttons, and under it the dialog could not be seen while its dark area still covered the bottom menu.
 export default function FinishNoteDialog({ title, warning, onDone, onCancel }) {
   const [note, setNote] = useState('');
   const input = useRef(null);
@@ -16,7 +18,7 @@ export default function FinishNoteDialog({ title, warning, onDone, onCancel }) {
     return () => document.removeEventListener('keydown', escape, true);
   }, [onCancel]);
   const cleaned = cleanFinishNote(note), ready = !!cleaned;
-  return <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/40 p-3 sm:items-center">
+  return <div className="fixed inset-0 z-[110] flex items-start justify-center bg-black/40 p-3 sm:items-center">
     <form role="dialog" aria-modal="true" aria-labelledby="finish-note-heading" onSubmit={event => { event.preventDefault(); if (ready) onDone(cleaned); }} className="max-h-full w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
       <h2 id="finish-note-heading" className="text-base font-bold text-gray-800">タスクを終了</h2>
       <p className="break-words rounded-lg bg-gray-50 p-2 text-sm font-bold text-gray-900">{title}</p>

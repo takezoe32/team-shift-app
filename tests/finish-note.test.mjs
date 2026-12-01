@@ -49,3 +49,17 @@ test('終了履歴：状況は「タスク終了」の記録に付き、キー�
   assert.equal(entries[1].historyKind, 'daily'); assert.equal(entries[1].finishNote, '');
   assert.deepEqual(filterHistory(entries, '部品').map(entry => entry.historyKind), ['complete']);
 });
+
+// The dialog opens on top of whatever screen 「タスクを終了」 was pressed on. The 登録・終了 screen (QuickEntry) is itself a
+// high layer: when the dialog was under it, the dialog could not be seen and its dark area covered the bottom menu.
+test('終了時の状況の入力画面は、ほかのどの画面よりも手前に出る', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../src/', import.meta.url);
+  const layers = fs.readdirSync(dir, { recursive: true }).map(name => String(name).split(/[\\/]/).join('/')).filter(name => /\.jsx?$/.test(name) && !/(^|\/)zz-/.test(name))
+    .flatMap(name => [...fs.readFileSync(new URL(name, dir), 'utf8').matchAll(/\bz-(?:\[(\d+)\]|(\d+))(?![\w-])/g)].map(match => ({ name, z: Number(match[1] ?? match[2]) })));
+  const dialog = layers.filter(layer => layer.name === 'components/FinishNoteDialog.jsx');
+  assert.equal(dialog.length, 1);
+  const highest = layers.filter(layer => layer.name !== 'components/FinishNoteDialog.jsx').sort((a, b) => b.z - a.z)[0];
+  assert.ok(highest.z >= 100, 'the other layers were read');
+  assert.ok(dialog[0].z > highest.z, `入力画面 z-${dialog[0].z} は ${highest.name} の z-${highest.z} より手前でなければならない`);
+});
