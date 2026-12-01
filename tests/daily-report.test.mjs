@@ -75,7 +75,7 @@ test('first monthly save imports the clean template as a native Sheet into only 
 });
 
 
-test('attendance follows the selected day and user order, excluding leave, courses and unknown shifts', () => {
+test('attendance follows the selected day and user order, excluding leave and unknown shifts', () => {
   const users = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => [id, { name: id }]));
   const report = collectDailyReport({ users, userOrder: ['b', 'a'], shiftTypes: [{ id: 'early', label: '早番' }, { id: 'leave', label: '有休' }], teamData: { shifts: { '2026-10-14': { a: 'work', b: 'early', c: 'off', d: 'course', e: 'leave', f: 'none', g: 'deleted', missing: 'work' }, '2026-10-15': { c: 'work' } } } }, '2026-10-14');
   assert.deepEqual(report.staff, ['b', 'a']);

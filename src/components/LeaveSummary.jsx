@@ -56,7 +56,7 @@ export default function LeaveSummary({ shifts, shiftTypes, users, currentUserUid
         <div className="rounded-xl bg-gray-50 p-3 text-xs text-gray-600">
           <p className="font-bold text-gray-700">数えているシフト</p>
           <ul className="mt-1 space-y-0.5">{LEAVE_KINDS.map(kind => <li key={kind.key}>{kind.label}：{sources[kind.key].length ? sources[kind.key].map(label => '「' + label + '」').join('') : <span className="font-bold text-orange-700">当てはまるシフトの種類がありません</span>}</li>)}</ul>
-          <p className="mt-1">「休み」は、ふつうの休み（公休）と希望休を合わせた日数です。出勤・講習などは数えていません。</p>
+          <p className="mt-1">「休み」は、ふつうの休み（公休）と希望休を合わせた日数です。出勤・講習などは数えていません。どの列に数えるかは、「設定」の「シフト名称のカスタマイズ」にある「数え方」で変えられます。</p>
         </div>
       </div>
     </div>

@@ -38,6 +38,7 @@ import LeaveSummary from './components/LeaveSummary';
 import ShiftColorPicker from './components/ShiftColorPicker';
 import { SHIFT_COLORS } from './shiftColors.mjs';
 import { leaveYearOf } from './leaveSummary.mjs';
+import { SHIFT_KINDS, shiftKindOf, withShiftLabel } from './shiftKind.mjs';
 import CalendarGroupList from './components/CalendarGroupList';
 import { splitCalendarList } from './calendarGroups.mjs';
 import ViewerWorkspace from './components/ViewerWorkspace';
@@ -1833,9 +1834,11 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
   const [showAddShiftForm, setShowAddShiftForm] = useState(false);
   const [newShiftLabel, setNewShiftLabel] = useState('');
   const [newShiftColor, setNewShiftColor] = useState(SHIFT_COLORS[0]);
+  // 数え方 of the shift being added: '' = not chosen yet, so it follows the name being typed (shiftKind.mjs).
+  const [newShiftKind, setNewShiftKind] = useState('');
   // The registered shift name whose colour list is open (null = none).
   const [colorShiftId, setColorShiftId] = useState(null);
-  useEditGuard(!!editingUserId || (showAddForm && !!(newUserName.trim() || newUserEmail.trim() || !newUserShiftEligible || newUserRole !== ((roles.staff ? 'staff' : Object.keys(roles).find(key => key !== 'viewer')) || 'viewer'))) || (showAddRoleForm && !!(newRoleName.trim() || newRoleLevel !== 10)) || (showAddShiftForm && !!(newShiftLabel.trim() || newShiftColor !== SHIFT_COLORS[0])));
+  useEditGuard(!!editingUserId || (showAddForm && !!(newUserName.trim() || newUserEmail.trim() || !newUserShiftEligible || newUserRole !== ((roles.staff ? 'staff' : Object.keys(roles).find(key => key !== 'viewer')) || 'viewer'))) || (showAddRoleForm && !!(newRoleName.trim() || newRoleLevel !== 10)) || (showAddShiftForm && !!(newShiftLabel.trim() || newShiftColor !== SHIFT_COLORS[0] || newShiftKind)));
 
   const moveUserOrder = (index, direction) => {
     const newOrderedList = [...sortedUsers];
@@ -1851,7 +1854,12 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
   };
 
   const handleLabelChange = (id, newLabel) => {
-    updateShiftTypes(shiftTypes.map(s => s.id === id ? { ...s, label: newLabel } : s));
+    updateShiftTypes(shiftTypes.map(s => s.id === id ? withShiftLabel(s, newLabel) : s));
+  };
+
+  // 数え方: whether the type is a work day, a column of 休みの集計, or neither (shiftKind.mjs).
+  const handleKindChange = (id, kind) => {
+    updateShiftTypes(shiftTypes.map(s => s.id === id ? { ...s, kind } : s));
   };
 
   const handleColorChange = (id, color) => {
@@ -1863,12 +1871,14 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
     const newShift = {
       id: `shift_${Date.now()}`,
       label: newShiftLabel.trim(),
-      color: newShiftColor
+      color: newShiftColor,
+      kind: newShiftKind || shiftKindOf({ label: newShiftLabel.trim() })
     };
     const noneShift = shiftTypes.find(s => s.id === 'none') || { id: 'none', label: '未定', color: 'bg-gray-100 text-gray-500 border-gray-200' };
     const filtered = shiftTypes.filter(s => s.id !== 'none');
     updateShiftTypes([...filtered, newShift, noneShift]);
     setNewShiftLabel('');
+    setNewShiftKind('');
     setShowAddShiftForm(false);
   };
 
@@ -2051,6 +2061,9 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
                 placeholder="新しいシフト名 (例: 中番)"
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               />
+              <label className="block text-xs text-gray-500">数え方:
+                <select value={newShiftKind || shiftKindOf({ label: newShiftLabel.trim() })} onChange={e => setNewShiftKind(e.target.value)} className="mt-1.5 block min-h-10 w-full rounded-lg border border-gray-200 bg-white px-2 text-sm text-gray-800">{SHIFT_KINDS.map(kind => <option key={kind.key} value={kind.key}>{kind.label}{kind.note ? `（${kind.note}）` : ''}</option>)}</select>
+              </label>
               <div>
                 <span className="text-xs text-gray-500 block mb-1.5">カラー選択:</span>
                 <ShiftColorPicker value={newShiftColor} onChange={setNewShiftColor}/>
@@ -2068,7 +2081,7 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
             </div>
           )}
 
-          <p className="mb-3 text-xs text-gray-600">色の付いた名前を押すと、色を変えられます。</p>
+          <p className="mb-3 text-xs text-gray-600">色の付いた名前を押すと、色を変えられます。「数え方」で、その種類を出勤として数えるか、休みの集計のどの列に数えるかを選べます。選ぶとすぐに保存されます。</p>
           <div className="space-y-3">
             {shiftTypes.filter(s => s.id !== 'none').map(shift => (
               <div key={shift.id}><div className="flex items-center gap-3">
@@ -2083,6 +2096,7 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
                 />
                 <ActionIconButton action="delete" onClick={() => handleDeleteShift(shift.id)} title="シフトを削除" className=""/>
               </div>
+              <label className="mt-1.5 flex items-center gap-2 text-xs text-gray-600"><span className="shrink-0">数え方</span><select aria-label={`${shift.label}の数え方`} value={shiftKindOf(shift)} onChange={e => handleKindChange(shift.id, e.target.value)} className="min-h-10 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 text-sm text-gray-800">{SHIFT_KINDS.map(kind => <option key={kind.key} value={kind.key}>{kind.label}{kind.note ? `（${kind.note}）` : ''}</option>)}</select></label>
               {colorShiftId === shift.id && <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2"><ShiftColorPicker value={shift.color} onChange={color => handleColorChange(shift.id, color)}/><p className="text-xs text-gray-600">選ぶとすぐに保存され、シフト表やカレンダーの色も変わります。</p><button type="button" onClick={() => setColorShiftId(null)} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-700">閉じる</button></div>}
               </div>
             ))}

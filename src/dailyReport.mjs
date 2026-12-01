@@ -2,6 +2,7 @@ import { reportCompletionTime, reportWorkText } from './dailyReportWork.mjs';
 import { isRecurringTask, taskOnDay } from './periodTask.mjs';
 import { partnerAssigneeIds } from './partnerAssignees.mjs';
 import { getTaskImages } from './taskImages.mjs';
+import { isWorkShift } from './shiftKind.mjs';
 export const MEDIA_FOLDER_ID = '1ZH9lLBsZE0wtXvA_Cdq48Hl7PY3Ld-gw';
 export function reportSurname(user) {
   const name = String(user?.name || '').trim();
@@ -29,11 +30,9 @@ export function collectDailyReport(source, date) {
   const users = source.users || {};
   const entries = [], visitors = [], handoff = [], media = [];
   let unknownDates = 0;
-  const absentIds = new Set(['off', 'summer', 'paid', 'winter', 'course', 'none']);
-  const types = new Map((source.shiftTypes || []).map(type => [type.id, type]));
   const order = source.userOrder || [];
   const staff = Object.entries(source.teamData?.shifts?.[date] || {})
-    .filter(([uid, id]) => users[uid] && !absentIds.has(id) && (id === 'work' || types.has(id)) && !/休|有給|有休|欠勤|講習|未定|^[/／]$/.test(types.get(id)?.label || ''))
+    .filter(([uid, id]) => users[uid] && isWorkShift(id, source.shiftTypes))
     .sort(([a], [b]) => (order.includes(a) ? order.indexOf(a) : Infinity) - (order.includes(b) ? order.indexOf(b) : Infinity) || a.localeCompare(b))
     .map(([uid]) => reportSurname(users[uid]));
   const add = (task, type, ownerUid, key, scheduledDate) => {

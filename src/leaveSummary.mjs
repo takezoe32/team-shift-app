@@ -1,18 +1,14 @@
 // 休みの集計 on the shift screen: the days of 有給・休み・冬休み・夏休み per month and their total over a year that
 // runs from October to the next September.
-// A shift type is judged by its name on screen (the types can be renamed and added in the app), not by its id.
-// 休み is the ordinary day off (公休) together with 希望休: both are counted in the one column.
-export const LEAVE_KINDS = [
-  { key: 'paid', label: '有給', test: label => /有給|有休/.test(label) || label === '有' },
-  { key: 'off', label: '休み', test: label => /希望|公休/.test(label) || /^(休|休み|休日)$/.test(label) },
-  { key: 'winter', label: '冬休み', test: label => /冬休|冬季/.test(label) },
-  { key: 'summer', label: '夏休み', test: label => /夏休|夏季/.test(label) },
-];
-const labelOf = (shiftId, shiftTypes) => String((Array.isArray(shiftTypes) ? shiftTypes : []).find(type => type?.id === shiftId)?.label || '').trim();
+// Which column a shift type is counted in is the 数え方 chosen in the settings, or its name when none was chosen
+// (shiftKind.mjs). 休み is the ordinary day off (公休) together with 希望休: both are counted in the one column.
+import { SHIFT_KINDS, shiftKindById, shiftKindOf } from './shiftKind.mjs';
+const LEAVE_KEYS = ['paid', 'off', 'winter', 'summer'];
+export const LEAVE_KINDS = LEAVE_KEYS.map(key => ({ key, label: SHIFT_KINDS.find(kind => kind.key === key).label }));
 // The kind ('paid' | 'off' | 'winter' | 'summer') a shift counts as, or null (出勤, 講習, 未定 ...).
 export function leaveKindOf(shiftId, shiftTypes) {
-  const label = shiftId ? labelOf(shiftId, shiftTypes) : '';
-  return label ? LEAVE_KINDS.find(kind => kind.test(label))?.key || null : null;
+  const kind = shiftKindById(shiftId, shiftTypes);
+  return LEAVE_KEYS.includes(kind) ? kind : null;
 }
 // The year a day belongs to, named by the year of its October: 2026-10-01 .. 2027-09-30 -> 2026.
 export const leaveYearOf = day => Number(String(day).slice(0, 4)) - (Number(String(day).slice(5, 7)) >= 10 ? 0 : 1);
@@ -36,4 +32,4 @@ export function summarizeLeave(shifts, shiftTypes, userIds, startYear) {
   return result;
 }
 // The shift names counted for each kind, to say on screen what is being counted.
-export const leaveKindSources = shiftTypes => Object.fromEntries(LEAVE_KINDS.map(kind => [kind.key, (Array.isArray(shiftTypes) ? shiftTypes : []).map(type => String(type?.label || '').trim()).filter(label => label && LEAVE_KINDS.find(k => k.test(label))?.key === kind.key)]));
+export const leaveKindSources = shiftTypes => Object.fromEntries(LEAVE_KINDS.map(kind => [kind.key, (Array.isArray(shiftTypes) ? shiftTypes : []).filter(type => shiftKindOf(type) === kind.key).map(type => String(type?.label || '').trim()).filter(Boolean)]));

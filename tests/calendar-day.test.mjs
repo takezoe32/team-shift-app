@@ -14,10 +14,10 @@ test('day view includes only selected-date tasks and partners, including complet
   assert.deepEqual(result.partners.map(item => item.id), ['early', 'late']);
   assert.deepEqual(result.partners[0].assigneeIds, ['b']); assert.equal(result.partners[1].completed, true);
 });
-test('day staff excludes leave, courses, unset and unknown shifts; empty day stays empty', () => {
+test('day staff excludes leave, unset and unknown shifts and includes courses (work days); empty day stays empty', () => {
   const users = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id }));
   const result = calendarDayData('2026-10-18', { shifts: { '2026-10-18': { a: 'work', b: 'off', c: 'paid', d: 'custom', e: 'unknown', f: 'training' } } }, [], users, [{ id: 'custom', label: '遅番' }, { id: 'training', label: '講習' }]);
-  assert.deepEqual(result.staff.map(user => user.id), ['a', 'd']);
+  assert.deepEqual(result.staff.map(user => user.id), ['a', 'd', 'f']);
   assert.deepEqual(result.tasks, []); assert.deepEqual(result.partners, []);
   assert.deepEqual(calendarDayData('2026-10-19'), { tasks: [], partners: [], staff: [] });
 });
