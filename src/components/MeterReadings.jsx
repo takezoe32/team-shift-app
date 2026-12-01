@@ -13,23 +13,24 @@ const control='min-h-11 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 t
 const primary=control+' bg-blue-600! text-white! border-blue-600!';
 // 「11月度」 for this year's months, 「2026年12月度」 for another year's.
 const monthName=month=>(month.slice(0,4)===japanToday().slice(0,4)?'':Number(month.slice(0,4))+'年')+Number(month.slice(5,7))+'月度';
-// From January 2026 to December of this year (each year's books are made on December 1 of the year before).
-const meterMonths=()=>{const last=Number(japanToday().slice(0,4)),list=[];for(let y=2026;y<=last;y++)for(let m=1;m<=12;m++)list.push(y+'-'+String(m).padStart(2,'0'));return list;};
 // The monthly items on the map: only the meters that the daily book does not have (the rest is transferred on save).
 const MONTHLY_MAP_FIELDS=MONTHLY_INPUT_FIELDS.map(f=>({id:f.id,group:f.group,label:f.label,unit:f.unit}));
 const USAGE_LIMITS=meterUsageLimits();
 const readBook=(appUid,params,signal)=>fetch('/api/meter-readings?'+new URLSearchParams({...params,appUid}),{signal}).then(async r=>{const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error),{status:r.status});return data;});
 const showNumber=(value,unit='')=>value===null||value===undefined?'未記録':Number(value).toLocaleString('ja-JP',{maximumFractionDigits:8})+(unit?' '+unit:'');
-// kind="monthly" is the 毎月検針 (monthly book); the default is the 毎朝検針.
-export default function MeterReadings({currentUser,kind='daily'}){
- return canAccessMeters(currentUser)?<MeterReadingsForm currentUser={currentUser} kind={kind}/>:<p role="alert" className="p-6 text-sm text-gray-600">検針はplandosee.co.jpのアカウントのみ利用できます。</p>;
+// 検針: one screen for the 毎朝検針 (daily book) of the chosen day; the 「毎月検針」 checkbox adds that month's 毎月検針
+// (monthly book) to the same map.
+export default function MeterReadings({currentUser}){
+ return canAccessMeters(currentUser)?<MeterReadingsForm currentUser={currentUser}/>:<p role="alert" className="p-6 text-sm text-gray-600">検針はplandosee.co.jpのアカウントのみ利用できます。</p>;
 }
-function MeterReadingsForm({currentUser,kind}){
- const monthly=kind==='monthly',today=()=>monthly?japanToday().slice(0,7):japanToday();
- const [date,setDate]=useState(today),[snapshot,setSnapshot]=useState(null),[values,setValues]=useState({}),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[verify,setVerify]=useState(false),[refresh,setRefresh]=useState(0),[review,setReview]=useState(false),[prompted,setPrompted]=useState(false),[both,setBoth]=useState(true),[dailySnap,setDailySnap]=useState(null);
- // 毎月検針 of this month can show today's 毎朝検針 on the same map, so one round fills both books (meterCombined.mjs).
+function MeterReadingsForm({currentUser}){
+ const [day,setDay]=useState(japanToday),[snapshot,setSnapshot]=useState(null),[values,setValues]=useState({}),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[verify,setVerify]=useState(false),[refresh,setRefresh]=useState(0),[review,setReview]=useState(false),[prompted,setPrompted]=useState(false),[both,setBoth]=useState(false),[layout,setLayout]=useState(false),[dailySnap,setDailySnap]=useState(null);
+ // day: the chosen day. both (the 「毎月検針」 checkbox): the month of that day is loaded too and its points join the map, so
+ // one round fills both books (meterCombined.mjs). layout: only the monthly book and its map, to edit where its points are
+ // (the points cannot be edited while both maps are shown).
+ // monthly: the screen's main book (snapshot, kind, date) is the monthly one; the daily book is then dailySnap.
  // book: what the screen compares the typed values with (both books' values when both are shown).
- const thisMonth=date===japanToday().slice(0,7),combined=monthly&&both&&thisMonth,fields=combined?COMBINED_FIELDS:monthly?MONTHLY_INPUT_FIELDS:METER_FIELDS;
+ const monthly=both,kind=monthly?'monthly':'daily',date=monthly?day.slice(0,7):day,combined=monthly&&!layout,fields=combined?COMBINED_FIELDS:monthly?MONTHLY_INPUT_FIELDS:METER_FIELDS;
  const ready=!!snapshot&&(!combined||!!dailySnap),book=combined&&ready?combinedBook(dailySnap,snapshot):snapshot;
  const mapFrame=useRef(null),workspace=useRef(null);
  const [frameBox,setFrameBox]=useState({top:64,height:'calc(100dvh - 140px)'});
@@ -49,13 +50,13 @@ function MeterReadingsForm({currentUser,kind}){
  const dirty=fields.some(f=>Object.hasOwn(values,f.id)&&String(values[f.id])!==String(book?.current[f.id]??''));
  useEditGuard(dirty||review,saving);
  useEffect(()=>{
-  const controller=new AbortController(),request=++latest.current,dailyDate=japanToday();
+  const controller=new AbortController(),request=++latest.current,dailyDate=day;
   Promise.all([readBook(currentUser.id,monthly?{kind,month:date}:{date},controller.signal),combined?readBook(currentUser.id,{date:dailyDate},controller.signal):null]).then(([data,daily])=>{if(controller.signal.aborted||request!==latest.current)return;const storage=browserStorage();pruneMeterDrafts(storage);
    const books=[[data,monthly?MONTHLY_INPUT_FIELDS:METER_FIELDS,meterDraftKey(currentUser.id,kind,date)],...(daily?[[daily,METER_FIELDS,meterDraftKey(currentUser.id,'daily',dailyDate)]]:[])];
    const restored=Object.assign({},...books.map(([snap,list,key])=>restoreMeterDraft(storage,key,snap,list))),count=Object.keys(restored).length;
    draftKeys.current=books.map(([,list,key])=>[key,list]);setSnapshot(data);setDailySnap(daily);setValues({...Object.fromEntries(books.flatMap(([snap,list])=>list.map(f=>[f.id,String(snap.current[f.id]??'')]))),...restored});if(count)setMessage('保存していない入力（'+count+'項目）をこの端末から戻しました。確認して原本に保存してください。');}).catch(e=>{if(controller.signal.aborted)return;setError(e.message||'原本を読み込めませんでした。');setVerify(e.status===401);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
- },[date,currentUser.id,refresh,kind,monthly,combined]);
+ },[day,date,currentUser.id,refresh,kind,monthly,combined]);
  useEffect(()=>{if(review&&!dialog.current?.open)dialog.current?.showModal();},[review]);
  // 「保存が完了しました」: shown after every successful save (途中保存 too) until 「OK」.
  const [done,setDone]=useState(null),doneDialog=useRef(null);
@@ -103,16 +104,19 @@ function MeterReadingsForm({currentUser,kind}){
    setMessage(text);close();setDone({title:partial?'途中保存が完了しました':'保存が完了しました',text});
   }catch(e){close();setError(e.message);}finally{lock.current=false;setSaving(false);}
  };
- const switchDate=next=>{if(next&&next!==date&&confirmEditDiscard(dirty,saving)){discardDraft();setValues({});setSnapshot(null);setDailySnap(null);setLoading(true);setError('');setMessage('');setVerify(false);setDate(next);}};
+ const switchDate=next=>{if(next&&next!==day&&confirmEditDiscard(dirty,saving)){discardDraft();setValues({});setSnapshot(null);setDailySnap(null);setLoading(true);setError('');setMessage('');setVerify(false);setDay(next);}};
  const reload=()=>{if(confirmEditDiscard(dirty,saving)){discardDraft();setValues({});setSnapshot(null);setDailySnap(null);setLoading(true);setError('');setMessage('');setVerify(false);setRefresh(v=>v+1);}};
- // Showing or hiding the daily points reloads the books; what is typed stays on this device and comes back.
- const toggleBoth=()=>{if(loading||saving)return;draftKeys.current=[];setValues({});setSnapshot(null);setDailySnap(null);setLoading(true);setError('');setMessage('');setVerify(false);setBoth(v=>!v);};
+ // Showing or hiding the monthly points reloads the books; what is typed stays on this device and comes back.
+ const reloadAs=change=>{if(loading||saving)return;draftKeys.current=[];setValues({});setSnapshot(null);setDailySnap(null);setLoading(true);setError('');setMessage('');setVerify(false);change();};
+ const toggleBoth=()=>reloadAs(()=>{setLayout(false);setBoth(v=>!v);}),toggleLayout=()=>reloadAs(()=>setLayout(v=>!v));
  // The map page keys values by a date: the monthly screen uses the 1st of the month and of the previous month.
  // Both shown: the daily book's day and wording, every item of both books, both maps' points (the layout is not edited here).
- const sendMapSnapshot=()=>mapFrame.current?.contentWindow?.postMessage({type:'meter-map-snapshot',...(combined&&ready?{date:dailySnap.date,previousDate:dailySnap.previousDate,fields:combinedMapFields(monthName(previousMonth(date))),usageLimits:USAGE_LIMITS,alertStreaks:meterAlertStreaks(dailySnap,USAGE_LIMITS),earlier:dailySnap.earlier||{},meterMap:{version:0,points:combinedPoints(dailySnap.meterMap?.points,snapshot.meterMap?.points)},canManageMap:false}:{...(monthly?{date:date+'-01',previousDate:previousMonth(date)+'-01',previousLabel:'前月',previousText:monthName(previousMonth(date)),fields:MONTHLY_MAP_FIELDS}:{date,previousDate:snapshot?.previousDate,usageLimits:USAGE_LIMITS,alertStreaks:snapshot?meterAlertStreaks(snapshot,USAGE_LIMITS):{},earlier:snapshot?.earlier||{}}),meterMap:snapshot?.meterMap,canManageMap:snapshot?.canManageMap}),previous:book?.previous,current:book?.current,values,formulas:book?.formulas,saving},window.location.origin);
+ const sendMapSnapshot=()=>mapFrame.current?.contentWindow?.postMessage({type:'meter-map-snapshot',...(combined&&ready?{date:dailySnap.date,previousDate:dailySnap.previousDate,fields:combinedMapFields(monthName(previousMonth(date))),usageLimits:USAGE_LIMITS,alertStreaks:meterAlertStreaks(dailySnap,USAGE_LIMITS),earlier:dailySnap.earlier||{},meterMap:{version:0,points:combinedPoints(dailySnap.meterMap?.points,snapshot.meterMap?.points)},canManageMap:false,layoutSwitch:snapshot.canManageMap===true}:{...(monthly?{date:date+'-01',previousDate:previousMonth(date)+'-01',previousLabel:'前月',previousText:monthName(previousMonth(date)),fields:MONTHLY_MAP_FIELDS}:{date,previousDate:snapshot?.previousDate,usageLimits:USAGE_LIMITS,alertStreaks:snapshot?meterAlertStreaks(snapshot,USAGE_LIMITS):{},earlier:snapshot?.earlier||{}}),meterMap:snapshot?.meterMap,canManageMap:snapshot?.canManageMap}),previous:book?.previous,current:book?.current,values,formulas:book?.formulas,saving},window.location.origin);
  useEffect(()=>{
   const listener=e=>{if(e.origin!==window.location.origin||e.source!==mapFrame.current?.contentWindow||!ready)return;
    if(e.data?.type==='meter-map-ready'){sendMapSnapshot();return;}
+   // 「毎月の配置」 on the map (managers, both maps shown): the monthly map alone, where its points can be edited.
+   if(e.data?.type==='meter-map-layout-mode'){if(combined&&snapshot.canManageMap)toggleLayout();return;}
    if(e.data?.type==='meter-map-save-layout'){
     if(combined||!snapshot.canManageMap)return;
     fetch('/api/meter-readings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save-map',appUid:currentUser.id,...(monthly?{kind}:{}),version:e.data.version,points:e.data.points})}).then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||'配置を保存できませんでした。');setSnapshot(s=>({...s,...data}));mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',...data},window.location.origin);}).catch(err=>{mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',error:err.message},window.location.origin);});return;
@@ -136,7 +140,7 @@ function MeterReadingsForm({currentUser,kind}){
  const sendKeyboard=()=>{const frame=mapFrame.current;if(!frame)return;if(keyboard&&!lockedFrameHeight.current)lockedFrameHeight.current=frame.offsetHeight+frameBox.contentHeight-frameBox.height;if(!keyboard)lockedFrameHeight.current=0;frame.contentWindow?.postMessage({type:'meter-map-keyboard',height:lockedFrameHeight.current},window.location.origin);};
  useEffect(sendKeyboard);
  return <div ref={workspace} style={{position:'fixed',top:frameBox.top,height:frameBox.height,left:0,right:0,zIndex:10}} className="mx-auto flex w-full max-w-[1800px] min-h-0 flex-col overflow-hidden bg-white px-2 pb-1">
-  <section className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-100 py-1"><h1 className="mr-auto text-sm font-black text-gray-800">{monthly?'毎月検針':'毎朝検針'}</h1>{monthly?<><label htmlFor="meter-month" className="sr-only">検針月</label><select id="meter-month" aria-label="検針月" value={date} disabled={loading||saving} onChange={e=>switchDate(e.target.value)} className="h-10 w-28 rounded-lg border border-gray-300 bg-white px-2">{meterMonths().includes(date)?null:<option value={date}>{date}</option>}{meterMonths().map(m=><option key={m} value={m}>{monthName(m)}</option>)}</select></>:<><label htmlFor="meter-date" className="sr-only">検針日</label><DateInput id="meter-date" aria-label="検針日" required min="2026-01-01" max={japanToday().slice(0,4)+'-12-31'} value={date} disabled={loading||saving} onChange={e=>switchDate(e.target.value)} className="h-10 w-36 rounded-lg border border-gray-300 px-2"/></>}<button type="button" className="h-10 rounded-lg border border-blue-200 px-3 text-sm font-bold text-blue-800 disabled:opacity-50" disabled={loading||saving} onClick={()=>switchDate(today())}>{monthly?'今月':'今日'}</button>{monthly&&thisMonth&&<label className="flex h-10 items-center gap-1 rounded-lg border border-blue-200 px-2 text-xs font-bold text-blue-800"><input type="checkbox" checked={both} disabled={loading||saving} onChange={toggleBoth}/>毎朝も表示</label>}</section>
+  <section className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-100 py-1"><h1 className="mr-auto text-sm font-black text-gray-800">{layout?'毎月検針の番号の配置':'検針'}</h1>{layout?<><span className="text-sm font-bold text-gray-700">{monthName(date)}</span><button type="button" className="h-10 rounded-lg border border-blue-200 px-3 text-sm font-bold text-blue-800 disabled:opacity-50" disabled={loading||saving} onClick={toggleLayout}>検針に戻る</button></>:<><label htmlFor="meter-date" className="sr-only">検針日</label><DateInput id="meter-date" aria-label="検針日" required min="2026-01-01" max={japanToday().slice(0,4)+'-12-31'} value={day} disabled={loading||saving} onChange={e=>switchDate(e.target.value)} className="h-10 w-36 rounded-lg border border-gray-300 px-2"/><button type="button" className="h-10 rounded-lg border border-blue-200 px-3 text-sm font-bold text-blue-800 disabled:opacity-50" disabled={loading||saving} onClick={()=>switchDate(japanToday())}>今日</button><label className="flex h-10 items-center gap-1 rounded-lg border border-blue-200 px-2 text-xs font-bold text-blue-800"><input type="checkbox" checked={both} disabled={loading||saving} onChange={toggleBoth}/>毎月検針</label></>}</section>
   {loading&&<p role="status" className="shrink-0 p-2 text-sm text-blue-800">検針値を読み込んでいます…</p>}
   {error&&<div className="max-h-24 shrink-0 overflow-auto rounded-lg bg-red-50 p-2 text-xs text-red-800"><p role="alert">{error}</p><button type="button" className="mt-1 underline" disabled={loading||saving} onClick={reload}>再試行</button></div>}
   {saving&&<p role="status" className="shrink-0 rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">原本に保存しています…完了の表示が出るまで、画面を切り替えずにお待ちください。</p>}
