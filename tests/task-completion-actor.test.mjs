@@ -9,7 +9,7 @@ test('completion records the operator rather than the task owner and reopening c
 });
 test('a second completion keeps the original operator and latest handoffs', () => {
   const items = [{ id: 'one', ownerUid: 'owner', updates: [{ text: '最新の追記' }] }];
-  const next = planPartnerTaskAction(items, 'one', 'complete', 'now', { id: 'first', name: '最初の人' });
+  const next = planPartnerTaskAction(items, 'one', 'complete', 'now', { id: 'first', name: '最初の人' }, '完了');
   assert.equal(next[0].completedByName, '最初の人');
   assert.equal(next[0].completedByUid, 'first');
   assert.deepEqual(next[0].updates, items[0].updates);

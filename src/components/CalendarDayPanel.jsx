@@ -31,6 +31,7 @@ export default function CalendarDayPanel({ date, today, teamData, partnerItems, 
     <div className="flex items-center justify-between gap-2">{item.finishedDate ? <span className={partner ? 'text-sm font-bold text-purple-700' : ''}>{partner && <>{item.partnerName || 'パートナー未設定'} </>}<ImportantBadge important={item.important}/>{partner && <br/>}{finish(item)}</span> : partner ? <span className="text-sm font-bold text-purple-700">{date.replaceAll('-', '/')} {item.time || '時刻未設定'} <ImportantBadge important={item.important}/> {item.partnerName || 'パートナー未設定'}</span> : <span className="text-xs text-gray-500">対象日 {date.replaceAll('-', '/')} <ImportantBadge important={item.important}/><br/>終了予定 {item.endTime || '未設定'}</span>}{status(item)}</div>
     <div className="mt-2 break-words whitespace-pre-wrap text-base font-bold text-gray-900">{item.subject || (partner ? item.content : item.text) || '件名なし'}</div>
     <div className="mt-2 text-xs text-gray-600">担当：{names(item.assigneeIds)}</div>
+    {item.completed && item.completionNote && <div className="mt-2 break-words rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-xs text-gray-800"><span className="font-bold text-green-800">終了時の状況：</span>{item.completionNote}</div>}
     <TaskReadPreview item={item}/>
     <div className="mt-1 text-right text-xs font-bold text-blue-700">詳細・申し送りを開く ›</div>
   </button>;

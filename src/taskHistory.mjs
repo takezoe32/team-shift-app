@@ -19,6 +19,7 @@ export function taskHistoryEntries(base, task) {
       historyLabel: '本日分終了',
       plannedDate: '',
       plannedTime: '',
+      finishNote: '',
       completedAt: record.completedAt || null,
       completedByName: record.actorName || '記録なし',
       content: record.note || '',

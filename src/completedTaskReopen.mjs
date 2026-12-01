@@ -4,7 +4,7 @@ import { canCompleteTask } from './taskCompletionPermission.mjs';
 // Everything else on the task (handoffs, attachments, daily work records) stays as it is.
 export function planCompletedTaskReopen(data, entry, actor, isAdmin = false) {
   if (!actor?.id) throw new Error('このタスクを変更できません。');
-  const reopen = task => ({ ...task, completed: false, completedAt: null, ...taskCompletionActor(false, actor) });
+  const reopen = task => ({ ...task, completed: false, completedAt: null, ...taskCompletionActor(false, actor), completionNote: '' });
   if (entry.type === 'partner') {
     const items = data.partnerItems || [];
     const target = items.find(item => item.id === entry.id);

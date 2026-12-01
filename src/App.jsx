@@ -28,6 +28,8 @@ import { isPeriodTask, taskOnDay, periodTaskChanges, taskDisplayDay, isTaskPast,
 import { japanToday, japanDateTime, calendarDate } from './japanTime.mjs';
 import DateInput from './components/DateInput';
 import { taskCompletionActor, completionActorName } from './taskCompletionActor.mjs';
+import { completionChange } from './finishNote.mjs';
+import FinishNoteDialog from './components/FinishNoteDialog';
 import LineTaskPanel from './components/LineTaskPanel';
 import { handoffUpdates, initialPartnerText } from './handoffHistory.mjs';
 import HandoffEntry from './components/HandoffEntry';
@@ -618,14 +620,12 @@ const CalendarView = ({ calendarNote, saveCalendarNote, meterSaves, currentDate,
   const runPartnerAction = async (action) => {
     if (!detailPartner || calendarSavingRef.current) return;
     const title = detailPartner.subject || detailPartner.partnerName || 'パートナータスク';
-    const message = action === 'complete'
-      ? `「${title}」${isRecurringTask(detailPartner) ? 'の繰り返し' : isPeriodTask(detailPartner) ? 'の期間全体' : ''}を終了しますか？\n終了履歴に移動します。`
-      : `「${title}」を削除しますか？\n申し送り・添付の記録も一覧から削除され、元に戻せません。`;
-    if (!window.confirm(message)) return;
+    // Finishing is confirmed by the 終了時の状況 dialog (finishPartnerTask).
+    if (action !== 'complete' && !window.confirm(`「${title}」を削除しますか？\n申し送り・添付の記録も一覧から削除され、元に戻せません。`)) return;
     calendarSavingRef.current = true;
     setIsSaving(true);
     try {
-      if (action === 'complete') await completePartnerItem(detailPartner.id);
+      if (action === 'complete') { if (await completePartnerItem(detailPartner.id) === false) return; }
       else await deletePartnerItem(detailPartner.id);
       setDetailPartner(null);
     } catch (error) {
@@ -642,7 +642,7 @@ const CalendarView = ({ calendarNote, saveCalendarNote, meterSaves, currentDate,
     setDetailTask({ ...item, taskDate: item.sourceDate, member: sortedUsers.find(user => user.id === ownerUid) || { id: ownerUid, name: '登録者不明' }, assigneeIds });
     setSelectedAssigneeIds(assigneeIds); setAssigneeUpdateMessage(''); setIsEditingTask(false);
   };
-  const finishTask=async()=>{if(!detailTask||!canFinishTask)return;await toggleTask(detailTask.taskDate,detailTask.ownerUid,detailTask.id);setDetailTask(null);};
+  const finishTask=async()=>{if(!detailTask||!canFinishTask)return;if(await toggleTask(detailTask.taskDate,detailTask.ownerUid,detailTask.id)===false)return;setDetailTask(null);};
 
   // The lists under the calendar: today's rows first; the overdue and the coming ones are folded with their count.
   const renderCalendarPartner = item => <button type="button" key={item.id} onClick={async ()=>{setDetailPartner(item);setIsEditingPartner(false);const handoffs=getPartnerHandoffUpdates(item);const latest=handoffs[handoffs.length-1];if(!readOnly&&latest?.id&&item?.handoffReadBy?.[currentUserUid]!==latest.id){try{await updatePartnerItem(item.id,{handoffReadBy:{...(item.handoffReadBy||{}),[currentUserUid]:latest.id}});}catch(e){console.error("申し送り確認状態の保存に失敗しました:",e);}}}} className={`w-full text-left min-w-0 transition-colors ${item.important === true ? '!border-red-500 !border-2' : ''} ${taskDisplayDay(item, item.date, todayStr) === todayStr ? 'bg-white min-h-[88px] border-2 border-blue-500 rounded-2xl p-2 shadow-sm hover:bg-blue-50' : 'bg-white min-h-11 border border-blue-100 rounded-md px-2 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 hover:border-blue-300 active:bg-blue-50'}`}>{taskDisplayDay(item, item.date, todayStr) === todayStr ? <div className="space-y-1">
@@ -2551,7 +2551,7 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
   const finishPartner = async item => {
     if (partnerActionRef.current) return;
     partnerActionRef.current = true; setChangingPartnerId(item.id);
-    try { if (isPeriodTask(item) && !item.completed && !window.confirm(isRecurringTask(item) ? '繰り返しのタスクを終了しますか？今後の予定も表示されなくなります。本日の作業終了とは別の操作です。' : '期間全体のタスクを終了しますか？本日の作業終了とは別の操作です。')) return; if (item.completed) await togglePartnerItem(item.id); else await completePartnerItem(item.id); }
+    try { if (item.completed) await togglePartnerItem(item.id); else await completePartnerItem(item.id); }
     catch (error) { alert('終了状態を保存できませんでした。' + (error.message || 'もう一度お試しください。')); }
     finally { partnerActionRef.current = false; setChangingPartnerId(null); }
   };
@@ -2876,7 +2876,7 @@ ${error.message || 'もう一度お試しください。'}`); }
             .map(uid => memberMap[uid]?.name)
             .filter(Boolean),
           title: task.subject || task.text || '内容なし',
-          plannedDate: plannedDay(task, dateStr), plannedTime: task.endTime || '',
+          plannedDate: plannedDay(task, dateStr), plannedTime: task.endTime || '', finishNote: task.completionNote || '',
           canReopen: canCompleteTask(task, ownerUid, currentUserUid, isAdmin),
           content: task.subject && task.text ? task.text : '',
           productName: task.productName || '',
@@ -2902,7 +2902,7 @@ ${error.message || 'もう一度お試しください。'}`); }
       assigneeIds,
       assigneeNames: assigneeIds.map(id => memberMap[id]?.name).filter(Boolean),
       title: item.subject || item.partnerName || 'パートナータスク',
-      plannedDate: plannedDay(item, item.date), plannedTime: item.endTime || '',
+      plannedDate: plannedDay(item, item.date), plannedTime: item.endTime || '', finishNote: item.completionNote || '',
       canReopen: true,
       content: taskBody(item),
       handoffs: newestPartnerUpdates(handoffUpdates(item)).reverse(),
@@ -3017,6 +3017,7 @@ ${error.message || 'もう一度お試しください。'}`); }
                 </span>
               </div>
               <div className="mt-1 text-xs font-bold text-green-700">{entry.historyLabel}</div>
+              {entry.finishNote && <div className="mt-1 rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-xs text-gray-800 break-words"><span className="font-bold text-green-800">終了時の状況：</span>{entry.finishNote}</div>}
               <div className="mt-1 text-[10px] text-gray-500">
                 {entry.type === 'partner' && entry.partnerName ? entry.partnerName + ' ・ ' : ''}
                 担当: {entry.assigneeNames.length ? entry.assigneeNames.join('・') : entry.ownerName}
@@ -3733,6 +3734,8 @@ export default function App() {
   const loginInProgressRef = useRef(false);
   
   const [shiftTypes, setShiftTypes] = useState(DEFAULT_SHIFT_TYPES);
+  // 終了時の状況: the dialog shown before a task is finished ({ title, warning, resolve }, or null).
+  const [finishPrompt, setFinishPrompt] = useState(null);
   const [roles, setRoles] = useState(INITIAL_ROLES);
   const [roleNames, setRoleNames] = useState(DEFAULT_ROLE_NAMES);
   const [users, setUsers] = useState({});
@@ -3897,7 +3900,7 @@ export default function App() {
 
         // タスク完了直後に届く古いsnapshotより、画面上で直前に変更した状態を優先する。
         Object.entries(pendingTaskCompletionOverridesRef.current).forEach(([key, override]) => {
-          const { dateStr, ownerUid, taskId, completed, completedAt, completedByUid, completedByName } = override;
+          const { dateStr, ownerUid, taskId, completed, completedAt, completedByUid, completedByName, completionNote = '' } = override;
           const ownerTasks = Array.isArray(currentTasks[dateStr]?.[ownerUid])
             ? currentTasks[dateStr][ownerUid]
             : [];
@@ -3911,7 +3914,7 @@ export default function App() {
           currentTasks[dateStr] = {
             ...(currentTasks[dateStr] || {}),
             [ownerUid]: ownerTasks.map((task, index) => index === targetIndex
-              ? { ...task, completed, completedAt: completedAt || null, completedByUid, completedByName }
+              ? { ...task, completed, completedAt: completedAt || null, completedByUid, completedByName, completionNote }
               : task)
           };
         });
@@ -4198,7 +4201,16 @@ export default function App() {
     if (plan.restocked) { setInventoryItems(plan.inventoryItems); setInventoryMovements(plan.inventoryMovements); }
   };
 
-  const setPeriodMemberCompletion = async (dateStr, ownerUid, taskId, completed) => {
+  // 終了時の状況 (FinishNoteDialog, finishPrompt): askFinishNote resolves with what was entered, or with null when it
+  // was cancelled.
+  const askFinishNote = item => new Promise(resolve => setFinishPrompt({
+    title: item.subject || item.text || item.partnerName || 'タスク',
+    warning: isRecurringTask(item) ? '繰り返しのタスクを終了します。今後の予定も表示されなくなります。本日の作業だけを終了する場合は、キャンセルして「本日の作業終了」を押してください。' : isPeriodTask(item) ? '期間全体のタスクを終了します。本日の作業だけを終了する場合は、キャンセルして「本日の作業終了」を押してください。' : '',
+    resolve,
+  }));
+  const answerFinishPrompt = note => { finishPrompt?.resolve(note); setFinishPrompt(null); };
+
+  const setMemberCompletion = async (dateStr, ownerUid, taskId, completed, note) => {
     const ref = doc(db, 'app_data', 'shared_state');
     const next = await runTransaction(db, async transaction => {
       const snapshot = await transaction.get(ref);
@@ -4208,19 +4220,36 @@ export default function App() {
       if (!item) throw new Error('タスクが移動または削除されています。');
       if (isReadOnlyUser(currentUser, roles) || !canCompleteTask(item, ownerUid, currentUser.id, checkIsAdmin(currentUser, roles))) throw new Error('担当者または管理者が操作できます。');
       if (!!item.completed === completed) return data.teamData;
-      const updated = tasks.map(task => task.id === taskId ? { ...task, completed, completedAt: completed ? new Date().toISOString() : null, ...taskCompletionActor(completed,currentUser) } : task);
+      const updated = tasks.map(task => task.id === taskId ? { ...task, ...completionChange(completed, new Date().toISOString(), currentUser, note) } : task);
       transaction.update(ref, { [`teamData.tasks.${dateStr}.${ownerUid}`]: updated });
       return { ...data.teamData, tasks: { ...data.teamData.tasks, [dateStr]: { ...data.teamData.tasks[dateStr], [ownerUid]: updated } } };
     });
     setTeamData(next);
   };
+  // Finishing a member task. Returns false when it was not finished (cancelled, or it could not be saved).
+  // The note may take a while to type, so the task is finished in a transaction on the latest data.
+  const finishMemberTask = async (dateStr, ownerUid, task) => {
+    const note = await askFinishNote(task);
+    if (note === null) return false;
+    try { await setMemberCompletion(dateStr, ownerUid, task.id, true, note); return true; }
+    catch (error) { console.error('タスク完了状態の保存に失敗しました:', error); alert('タスクを終了できませんでした。\n' + (error.message || 'もう一度お試しください。')); return false; }
+  };
+  // Finishing a partner task. Returns false when it was cancelled.
+  const finishPartnerTask = async itemId => {
+    const item = partnerItems.find(entry => entry.id === itemId);
+    if (!item) throw new Error('対象のパートナータスクは削除されています。');
+    const note = await askFinishNote(item);
+    if (note === null) return false;
+    await changeCalendarPartnerTask(itemId, 'complete', note);
+    return true;
+  };
 
-  const changeCalendarPartnerTask = async (itemId, action) => {
+  const changeCalendarPartnerTask = async (itemId, action, note) => {
     const ref = doc(db, 'app_data', 'shared_state');
     const updatedItems = await runTransaction(db, async transaction => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists()) throw new Error('共有データが見つかりません。');
-      const next = planPartnerTaskAction(snapshot.data().partnerItems || [], itemId, action, new Date().toISOString(), currentUser);
+      const next = planPartnerTaskAction(snapshot.data().partnerItems || [], itemId, action, new Date().toISOString(), currentUser, note);
       if (next) transaction.update(ref, { partnerItems: next });
       return next;
     });
@@ -4336,14 +4365,12 @@ export default function App() {
                   });
                   setPartnerItems(updatedItems);
                 }}
-                completePartnerItem={(itemId) => changeCalendarPartnerTask(itemId, 'complete')}
+                completePartnerItem={finishPartnerTask}
                 reschedulePartnerItem={reschedulePartnerTask}
                 togglePartnerItem={async (itemId) => {
                   const now = new Date().toISOString();
-                  const updatedItems = partnerItems.map(item => item.id === itemId
-                    ? { ...item, completed: !item.completed, completedAt: !item.completed ? now : null, ...taskCompletionActor(!item.completed, currentUser) }
-                    : item
-                  );
+                  if (!partnerItems.find(item => item.id === itemId)?.completed) { await finishPartnerTask(itemId); return; }
+                  const updatedItems = partnerItems.map(item => item.id === itemId ? { ...item, ...completionChange(false, now, currentUser) } : item);
                   setPartnerItems(updatedItems);
                   await saveToFirestore({ partnerItems: updatedItems });
                 }}
@@ -4476,7 +4503,7 @@ export default function App() {
                   setCalendarNote(saved);
                   return saved;
                 }}
-                completePartnerItem={(itemId) => changeCalendarPartnerTask(itemId, 'complete')}
+                completePartnerItem={finishPartnerTask}
                 reschedulePartnerItem={reschedulePartnerTask}
                 deletePartnerItem={(itemId) => changeCalendarPartnerTask(itemId, 'delete')}
                 changeMonth={(offset) => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + offset, 1))} 
@@ -4552,13 +4579,14 @@ export default function App() {
                     alert('担当者または管理者が終了できます。');
                     return;
                   }
-                  if (isPeriodTask(targetTask) && !targetTask.completed && !window.confirm(isRecurringTask(targetTask) ? '繰り返しのタスクを終了しますか？今後の予定も表示されなくなります。本日の作業だけを終了する場合は「本日の作業終了」を押してください。' : '期間全体のタスクを終了しますか？本日の作業だけを終了する場合は「本日の作業終了」を押してください。')) return;
                   const nextCompleted = !targetTask.completed;
-                  if (isPeriodTask(targetTask)) { await setPeriodMemberCompletion(dateStr, ownerUid, taskId, nextCompleted); return; }
-                  const nextCompletedAt = nextCompleted ? new Date().toISOString() : null;
+                  // Finishing asks for 終了時の状況 first and is then saved against the latest data (finishMemberTask).
+                  if (nextCompleted) return finishMemberTask(dateStr, ownerUid, targetTask);
+                  if (isPeriodTask(targetTask)) { await setMemberCompletion(dateStr, ownerUid, taskId, false); return; }
+                  const nextCompletedAt = null;
                   const updatedOwnerTasks = ownerTasks.map(t =>
                     t.id === taskId
-                      ? { ...t, completed: nextCompleted, completedAt: nextCompletedAt, ...taskCompletionActor(nextCompleted, currentUser) }
+                      ? { ...t, ...completionChange(nextCompleted, nextCompletedAt, currentUser) }
                       : t
                   );
                   pendingTaskCompletionOverridesRef.current[dateStr + '-' + ownerUid + '-' + taskId] = {
@@ -4567,6 +4595,7 @@ export default function App() {
                     taskId,
                     completed: nextCompleted,
                     completedAt: nextCompletedAt,
+                    completionNote: '',
                     ...taskCompletionActor(nextCompleted, currentUser)
                   };
                   const updatedTeamData = {
@@ -4817,13 +4846,14 @@ export default function App() {
                     return;
                   }
 
-                  if (isPeriodTask(targetTask) && !targetTask.completed && !window.confirm(isRecurringTask(targetTask) ? '繰り返しのタスクを終了しますか？今後の予定も表示されなくなります。本日の作業だけを終了する場合は「本日の作業終了」を押してください。' : '期間全体のタスクを終了しますか？本日の作業だけを終了する場合は「本日の作業終了」を押してください。')) return;
                   const nextCompleted = !targetTask.completed;
-                  if (isPeriodTask(targetTask)) { await setPeriodMemberCompletion(dateStr, targetUid, taskId, nextCompleted); return; }
-                  const nextCompletedAt = nextCompleted ? new Date().toISOString() : null;
+                  // Finishing asks for 終了時の状況 first and is then saved against the latest data (finishMemberTask).
+                  if (nextCompleted) return finishMemberTask(dateStr, targetUid, targetTask);
+                  if (isPeriodTask(targetTask)) { await setMemberCompletion(dateStr, targetUid, taskId, false); return; }
+                  const nextCompletedAt = null;
                   const updatedOwnerTasks = ownerTasks.map(t =>
                     t.id === taskId
-                      ? { ...t, completed: nextCompleted, completedAt: nextCompletedAt, ...taskCompletionActor(nextCompleted, currentUser) }
+                      ? { ...t, ...completionChange(nextCompleted, nextCompletedAt, currentUser) }
                       : t
                   );
                   pendingTaskCompletionOverridesRef.current[dateStr + '-' + targetUid + '-' + taskId] = {
@@ -4832,6 +4862,7 @@ export default function App() {
                     taskId,
                     completed: nextCompleted,
                     completedAt: nextCompletedAt,
+                    completionNote: '',
                     ...taskCompletionActor(nextCompleted, currentUser)
                   };
                   const updatedTeamData = {
@@ -4928,6 +4959,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {finishPrompt && <FinishNoteDialog title={finishPrompt.title} warning={finishPrompt.warning} onDone={answerFinishPrompt} onCancel={() => answerFinishPrompt(null)}/>}
     </GoogleOAuthProvider>
   );
 }

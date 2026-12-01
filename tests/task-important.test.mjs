@@ -17,7 +17,7 @@ test('important partner task keeps its flag when rescheduled and completed and a
   const items = [{ id: 'p', date: '2026-10-18', time: '09:00', partnerName: '設備会社', important: true, assigneeIds: ['u'] }];
   const moved = planPartnerSchedule(items, 'p', { date: '2026-10-19', time: '09:15' });
   assert.equal(moved[0].important, true);
-  const completed = planPartnerTaskAction(items, 'p', 'complete', '2026-10-18T10:00:00+09:00');
+  const completed = planPartnerTaskAction(items, 'p', 'complete', '2026-10-18T10:00:00+09:00', null, '完了');
   assert.equal(calendarDayData('2026-10-18', {}, completed).partners[0].important, true);
   const legacy = calendarDayData('2026-10-18', { tasks: { '2026-10-18': { u: [{ id: 'old' }] } } }).tasks[0];
   assert.equal(legacy.important, undefined);

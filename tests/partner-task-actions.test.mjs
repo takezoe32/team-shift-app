@@ -4,8 +4,8 @@ import { planPartnerTaskAction } from '../src/partnerTaskActions.mjs';
 
 test('completion preserves latest handoffs, attachments and other partner tasks', () => {
   const items = [{ id: 'target', subject: '最新の件名', updates: [{ id: 'new-note' }], images: [{ imageUrl: 'photo' }], completed: false }, { id: 'other' }];
-  const next = planPartnerTaskAction(items, 'target', 'complete', '2026-10-16T01:00:00Z');
-  assert.deepEqual(next[0], { ...items[0], completed: true, completedAt: '2026-10-16T01:00:00Z' });
+  const next = planPartnerTaskAction(items, 'target', 'complete', '2026-10-16T01:00:00Z', null, '完了');
+  assert.deepEqual(next[0], { ...items[0], completed: true, completedAt: '2026-10-16T01:00:00Z', completionNote: '完了' });
   assert.equal(next[1], items[1]); assert.equal(items[0].completed, false);
 });
 
