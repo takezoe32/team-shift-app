@@ -29,3 +29,8 @@ test('legacy timestamps and empty tasks', () => {
   assert.equal(taskHistoryEntries(base, { dailyWork: { '2026-10-23': {} } })[0].historyDate, '2026-10-23');
   assert.deepEqual(taskHistoryEntries(base, {}), []);
 });
+test('終了予定日は「タスク終了」の記録だけが持つ（本日分終了には付けない）', () => {
+  const entries = taskHistoryEntries({ ...base, completedAt: '2026-10-27T16:00:00Z', plannedDate: '2026-10-22', plannedTime: '17:00' }, { completed: true, dailyWork });
+  assert.equal(entries[0].historyKind, 'complete'); assert.equal(entries[0].plannedDate, '2026-10-22'); assert.equal(entries[0].plannedTime, '17:00');
+  assert.equal(entries[1].historyKind, 'daily'); assert.equal(entries[1].plannedDate, ''); assert.equal(entries[1].plannedTime, '');
+});

@@ -17,6 +17,8 @@ export function taskHistoryEntries(base, task) {
       historyKind: 'daily',
       historyDate: day,
       historyLabel: '本日分終了',
+      plannedDate: '',
+      plannedTime: '',
       completedAt: record.completedAt || null,
       completedByName: record.actorName || '記録なし',
       content: record.note || '',

@@ -7,6 +7,7 @@ import { compareCalendarTasks, calendarTaskDay } from './calendarTaskSort.mjs';
 import { canManageTask, assertTaskManage } from './taskManagePermission.mjs';
 import { compareCalendarPartners } from './calendarPartnerSort.mjs';
 import { taskHistoryEntries } from './taskHistory.mjs';
+import { dayText, plannedDay, taskShownOnDay } from './calendarDay.mjs';
 import { filterHistory, searchWords } from './completedTaskSearch.mjs';
 import { taskBody, latestTaskHandoff, taskListNote } from './taskReadContent.mjs';
 import CompletedHandoffList from './components/CompletedHandoffList';
@@ -538,7 +539,7 @@ const CalendarView = ({ calendarNote, saveCalendarNote, meterSaves, currentDate,
     const dateStr=formatDate(new Date(year,month,i));
     const myShiftId=(teamData.shifts[dateStr]||{})[currentUserUid]||'none';
     const myShift=shiftTypes.find(s=>s.id===myShiftId)||shiftTypes.find(s=>s.id==='none');
-    const hasMyTask=Object.entries(teamData.tasks || {}).some(([sourceDate, owners]) => (owners[currentUserUid] || []).some(task => task?.visibility !== 'private' && taskOnDay(task, sourceDate, dateStr)));
+    const hasMyTask=Object.entries(teamData.tasks || {}).some(([sourceDate, owners]) => (owners[currentUserUid] || []).some(task => task && task.visibility !== 'private' && taskShownOnDay(task, sourceDate, dateStr)));
     const isPastDate=dateStr<todayStr;
     const holidayName=holidays[dateStr] || '';
     const isHoliday=!!holidayName;
@@ -2875,6 +2876,7 @@ ${error.message || 'もう一度お試しください。'}`); }
             .map(uid => memberMap[uid]?.name)
             .filter(Boolean),
           title: task.subject || task.text || '内容なし',
+          plannedDate: plannedDay(task, dateStr), plannedTime: task.endTime || '',
           canReopen: canCompleteTask(task, ownerUid, currentUserUid, isAdmin),
           content: task.subject && task.text ? task.text : '',
           productName: task.productName || '',
@@ -2900,6 +2902,7 @@ ${error.message || 'もう一度お試しください。'}`); }
       assigneeIds,
       assigneeNames: assigneeIds.map(id => memberMap[id]?.name).filter(Boolean),
       title: item.subject || item.partnerName || 'パートナータスク',
+      plannedDate: plannedDay(item, item.date), plannedTime: item.endTime || '',
       canReopen: true,
       content: taskBody(item),
       handoffs: newestPartnerUpdates(handoffUpdates(item)).reverse(),
@@ -3019,6 +3022,7 @@ ${error.message || 'もう一度お試しください。'}`); }
                 担当: {entry.assigneeNames.length ? entry.assigneeNames.join('・') : entry.ownerName}
               </div>
               <div className="text-[10px] text-gray-400">
+                {entry.plannedDate && <div className="text-gray-500">{dayText(entry.plannedDate, String(entry.historyDate || '').slice(0, 4))}{entry.plannedTime ? ' ' + entry.plannedTime : ''} 終了予定</div>}
                 終了日時: {formatCompletedAt(entry.completedAt)}
                 <div>終了操作: {entry.completedByName}</div>
               </div>
