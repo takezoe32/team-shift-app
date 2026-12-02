@@ -43,7 +43,8 @@ export function driveFiles(token,fetcher=fetch){
   async meta(id){return (await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,mimeType,size`)).json();},
   async download(id){
    const meta=await this.meta(id);
-   if(![XLSX,XLSM].includes(meta.mimeType))throw new Error(`「${meta.name}」はExcel形式ではないため、来年のファイルを作れません。`);
+   // Drive reports .xlsm as "…sheet.macroenabled.12" in lower case, so the type is compared without regard to case.
+   if(![XLSX,XLSM].some(type=>type.toLowerCase()===String(meta.mimeType||'').toLowerCase()))throw new Error(`「${meta.name}」はExcel形式ではないため、来年のファイルを作れません。`);
    if(Number(meta.size)>LIMIT)throw new Error(`「${meta.name}」が大きすぎるため、来年のファイルを作れません。`);
    const bytes=Buffer.from(await (await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer());
    if(bytes.length>LIMIT)throw new Error(`「${meta.name}」が大きすぎるため、来年のファイルを作れません。`);
@@ -90,7 +91,7 @@ export async function ensureYearFiles({drive,store,year,now=Date.now,plans=PLANS
  await make('daily',target.folder,meterDailyName(year),source.daily,plans.daily,XLSX);
  await make('monthly',target.folder,meterMonthlyName(year),source.monthly,plans.monthly,XLSX);
  if(source.shift){
-  const meta=await drive.meta(source.shift),macro=meta.mimeType===XLSM||/\.xlsm$/i.test(meta.name||'');
+  const meta=await drive.meta(source.shift),macro=String(meta.mimeType||'').toLowerCase()===XLSM.toLowerCase()||/\.xlsm$/i.test(meta.name||'');
   await make('shift',SHIFT_FOLDER,shiftFileName(year,macro?'xlsm':'xlsx'),source.shift,plans.shift,macro?XLSM:XLSX);
  }else warnings.push(`${year-1}年の勤務表が登録されていないため、${year}年の勤務表は作成していません。`);
  await save({updatedAt:new Date(now()).toISOString(),warnings});

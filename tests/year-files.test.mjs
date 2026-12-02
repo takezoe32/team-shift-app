@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { xlsxCells,zipPackage } from '../api/_lib/xlsx-cells.js';
 import { xlsxRewrite } from '../api/_lib/xlsx-rewrite.js';
-import { ensureYearFiles,yearToPrepare,yearFilesFrom,YEAR_FILES_PATH,METER_ROOT_FOLDER,SHIFT_FOLDER } from '../api/_lib/year-files.js';
+import { ensureYearFiles,driveFiles,yearToPrepare,yearFilesFrom,YEAR_FILES_PATH,METER_ROOT_FOLDER,SHIFT_FOLDER } from '../api/_lib/year-files.js';
 import { bumpYearText,weekday,daysIn,meterDailyPlan,meterMonthlyPlan,shiftPlan,meterFolderName,meterDailyName,meterMonthlyName,shiftFileName } from '../src/yearRollover.mjs';
 import { meterSheets } from '../api/_lib/meter-sheets.js';
 import { monthlySnapshot } from '../src/meterMonthly.mjs';
@@ -111,6 +111,16 @@ test('同じ名前のフォルダ・ファイルが既にあれば作らずに�
  assert.ok(!calls.some(c=>c[0]==='download'&&c[1]==='1Kt-cUPgl5qt5eMzCMPljymBO3YnGIv8y'));
  await assert.rejects(()=>ensureYearFiles({drive,store,year:2029,plans}),/2028年の検針ファイル/);
  await assert.rejects(()=>ensureYearFiles({drive,store,year:2026,plans}));
+});
+
+// Google Drive reports a macro workbook (.xlsm) as "…sheet.macroenabled.12", all in lower case. The check of the
+// file type must not depend on upper/lower case (2026-12-01: the 勤務表 was refused as 「Excel形式ではない」).
+test('前年ファイルの種類の確認：Driveが返す小文字の種類名（.xlsm）でも読める。Googleスプレッドシートは断る', async () => {
+ const bytes=tinyBook(),types={lower:'application/vnd.ms-excel.sheet.macroenabled.12',upper:'application/vnd.ms-excel.sheet.macroEnabled.12',xlsx:XLSX,sheet:'application/vnd.google-apps.spreadsheet'};
+ const fetcher=async url=>{const id=/files\/([^?]+)/.exec(url)[1],media=url.includes('alt=media');return {ok:true,status:200,json:async()=>({id,name:'勤務表-2026年 (令和８年) .xlsm',mimeType:types[id],size:String(bytes.length)}),arrayBuffer:async()=>{assert.ok(media);return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length);}};};
+ const drive=driveFiles('token',fetcher);
+ for(const id of ['lower','upper','xlsx'])assert.equal((await drive.download(id)).bytes.length,bytes.length,id);
+ await assert.rejects(()=>drive.download('sheet'),/Excel形式ではない/);
 });
 
 test('夜間処理：12月は来年のファイル作成を実行し、作成・注意・失敗を管理者に知らせる（日報・バックアップの結果は変えない）', async () => {
