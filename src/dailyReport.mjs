@@ -1,4 +1,4 @@
-import { reportCompletionTime, reportWorkText } from './dailyReportWork.mjs';
+import { reportCompletionTime, reportWorkText, reportNote, reportPeople } from './dailyReportWork.mjs';
 import { isRecurringTask, taskOnDay } from './periodTask.mjs';
 import { partnerAssigneeIds } from './partnerAssignees.mjs';
 import { getTaskImages } from './taskImages.mjs';
@@ -53,10 +53,16 @@ export function collectDailyReport(source, date) {
     const description = [...new Set([subject, body, ...notes, task.productName ? `${task.productName} × ${task.inventoryQuantity || 1}個` : ''].filter(Boolean))].join('／');
     const title = String(dailyRecord?.subject || task.subject || '').trim() || body.split(/\r?\n/)[0] || (type === 'partner' ? String(task.partnerName || '').trim() : '') || '題名なし';
     const productModelNumber = String(task.productModelNumber || (source.inventoryItems || []).find(item => item.id === task.productId)?.modelNumber || '').trim();
-    const entry = { key, productModelNumber, text: (type === 'partner' ? `【パートナー${task.partnerName ? '：' + task.partnerName : ''}】` : '') + (description || '内容なし'), names: [...new Set(ids.map(id => users[id] ? reportSurname(users[id]) : '担当者不明'))].join('・') || '未割り当て', completedAt: dailyRecord?.completedAt || task.completedAt, scheduledDate };
+    // The comment and the person of the finish that puts the task on this day's report: finishing the task itself
+    // (終了時の状況) comes before the day's 「本日の作業終了」 (its 申し送り).
+    const surname = (uid, name) => users[uid] ? reportSurname(users[uid]) : String(name || '').trim() ? reportSurname({ name }) : '';
+    const doneToday = task.completed && completedDate === date;
+    const note = reportNote((doneToday && task.completionNote) || dailyRecord?.note);
+    const finisher = (doneToday && surname(task.completedByUid, task.completedByName)) || (dailyRecord ? surname(dailyRecord.actorUid, dailyRecord.actorName) : '');
+    const entry = { key, productModelNumber, note, finisher, text: (type === 'partner' ? `【パートナー${task.partnerName ? '：' + task.partnerName : ''}】` : '') + (description || '内容なし'), names: [...new Set(ids.map(id => users[id] ? reportSurname(users[id]) : '担当者不明'))].join('・') || '未割り当て', completedAt: dailyRecord?.completedAt || task.completedAt, scheduledDate };
     const workSuffix = dailyRecord ? `　${Number(date.slice(5,7))}月${Number(date.slice(8))}日 作業終了` : '';
     if (finished) (type === 'partner' ? visitors : entries).push(type === 'partner'
-      ? { ...entry, text: `【${String(dailyRecord?.partnerName || task.partnerName || '').trim() || 'パートナー未設定'}】${dailyRecord ? title : String(task.subject || '').trim() || '件名未設定'}${workSuffix}（${entry.names}）` }
+      ? { ...entry, text: `【${String(dailyRecord?.partnerName || task.partnerName || '').trim() || 'パートナー未設定'}】${dailyRecord ? title : String(task.subject || '').trim() || '件名未設定'}${workSuffix}${note ? '　' + note : ''}（${reportPeople(entry, '／終了：', '')}）` }
       : { ...entry, text: title + workSuffix });
     if (pending && (!finished || dailyRecord)) handoff.push({ ...entry, text: title });
     for (const attachment of [...getTaskImages(task), ...updates.flatMap(getTaskImages)]) {
