@@ -16,6 +16,17 @@ export function parseInventoryCode(value) {
   return { type: 'unsupported' };
 }
 
+// What the screen shows about a scanned code the app cannot use: its text (cut when long), and the link to open when the
+// whole code is one http(s) address — the usual content of a maker's QR code. Nothing else is made a link.
+export function scannedCodePreview(value) {
+  const raw = String(value ?? '').trim();
+  let url = '';
+  if (/^https?:\/\/\S+$/i.test(raw) && raw.length <= 2000) {
+    try { if (['https:', 'http:'].includes(new URL(raw).protocol)) url = raw; } catch { /* Not an address. */ }
+  }
+  return { text: raw.length > 200 ? raw.slice(0, 200) + '…' : raw, url };
+}
+
 export function findModelProducts(items, code) {
   return items.filter(item => normalizeModelNumber(item.modelNumber) === code.modelNumber &&
     (!String(item.manufacturer || '').trim() || normalizeModelNumber(item.manufacturer) === code.manufacturer));

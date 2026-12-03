@@ -39,6 +39,7 @@ import { handoffUpdates, initialPartnerText } from './handoffHistory.mjs';
 import HandoffEntry from './components/HandoffEntry';
 import { canChangeHandoff, findLiveTask } from './handoffEdit.mjs';
 import BarcodeScannerModal from './components/BarcodeScannerModal';
+import ScanUnreadNotice from './components/ScanUnreadNotice';
 import InventoryProductSearch from './components/InventoryProductSearch';
 import CalendarBlocks from './components/CalendarBlocks';
 import LeaveSummary from './components/LeaveSummary';
@@ -3139,6 +3140,8 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
   const [qrModelCandidates, setQrModelCandidates] = useState([]);
   const [scannedStockItemId, setScannedStockItemId] = useState('');
   const [barcodeLookupMessage, setBarcodeLookupMessage] = useState('');
+  // The text of a scanned QR code the app could not use ('' = none): shown in a box so the scan is not silent.
+  const [unreadCode, setUnreadCode] = useState('');
   const [productLookupCandidates, setProductLookupCandidates] = useState([]);
   const [productLookupSource, setProductLookupSource] = useState('');
   const [isLookingUpProduct, setIsLookingUpProduct] = useState(false);
@@ -3146,6 +3149,7 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
 
   const changeBarcode = (code) => {
     setQrModelCandidates([]);
+    setUnreadCode('');
     ++lookupRequestRef.current;
     const barcode = normalizeInventoryName(code);
     if (registrationSaveRef.current || stockSaveRef.current) return;
@@ -3428,9 +3432,12 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
     if (code.type === 'unsupported') {
       setQrModelCandidates([]);
       setScannedStockItemId('');
-      setBarcodeLookupMessage('このQRコードからは型番を取得できません。商品ラベルの文字読み取り、または手入力を利用してください。');
+      setBarcodeLookupMessage('');
+      setUnreadCode(String(value || ''));
+      requestAnimationFrame(() => document.getElementById('inventory-scan-unread')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       return;
     }
+    setUnreadCode('');
     if (code.type === 'barcode') { changeBarcode(code.barcode); return; }
     changeBarcode('');
     setNewModelNumber(code.modelNumber);
@@ -3614,6 +3621,7 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
       {section === 'list' && <InventoryAccessQr/>}
       {section !== 'history' && <section className="rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
         <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black text-gray-700">バーコード・QRコード・型番で商品を確認</h3><button type="button" disabled={isSaving} onClick={()=>setScannerOpen(true)} className="shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white"><Camera size={16}/>カメラで読取</button></div>
+        {unreadCode && <div id="inventory-scan-unread"><ScanUnreadNotice value={unreadCode} onClose={()=>setUnreadCode('')}>{section==='list'?'バーコード番号か型番を入力して探してください。':'下の「商品ラベルを撮影して文字を読み取る」か、手入力で登録してください。'}</ScanUnreadNotice></div>}
         <label className="block text-xs font-bold text-gray-600">{section==='list'?'バーコード番号・型番で検索':'バーコード番号（任意）'}<input value={section==='list'?inventoryQuery:newBarcode} disabled={isSaving} onChange={e=>section==='list'?changeInventoryQuery(e.target.value):changeBarcode(e.target.value)} inputMode={section==='list'?'text':'numeric'} autoComplete="off" placeholder={section==='list'?'例：abc-12345（1文字から候補を表示）':'バーコードを読み取るか入力'} className="mt-1 w-full min-h-11 border border-gray-300 rounded-xl px-3 py-2.5 text-base" maxLength={80}/></label>
         {section==='list' && inventoryQuery.trim() && !scannedStockItemId && <div className="space-y-2"><p role="status" className="text-xs text-gray-600">{searchCandidates.length ? `候補 ${searchCandidates.length}件：商品を選んでください` : '該当する型番・バーコードの商品はありません。'}</p>{searchCandidates.length>0 && <div aria-label="商品の検索候補" className="max-h-72 overflow-y-auto space-y-2">{searchCandidates.map(item=><button key={item.id} type="button" disabled={isSaving} onClick={()=>selectSearchProduct(item)} className="w-full min-h-14 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-left active:bg-blue-100 disabled:opacity-50"><span className="block text-sm font-bold text-blue-900">{item.modelNumber || item.barcode}</span><span className="block text-xs text-gray-700">{inventoryProductLabel(item)} ／ 在庫 {Math.max(0,Number(item.stock)||0)}個 ／ 棚 {item.shelfNumber || '未設定'}</span></button>)}</div>}</div>}
         {scannedStockItemId && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2"><div className="text-sm font-bold text-emerald-800">登録済み商品の在庫変更：{inventoryProductLabel(inventoryItems.find(item=>item.id===scannedStockItemId))}</div><p className="text-sm font-bold">現在の在庫：{Math.max(0, Number(inventoryItems.find(item=>item.id===scannedStockItemId)?.stock) || 0)}個</p>{renderReplacementInfo(inventoryItems.find(item=>item.id===scannedStockItemId))}<div className="flex flex-wrap gap-2"><select aria-label="在庫変更方法" disabled={isSaving} value={scanDirection} onChange={e=>{setScanDirection(e.target.value);setScanQuantity(e.target.value==='set'?String(Math.max(0,Number(inventoryItems.find(item=>item.id===scannedStockItemId)?.stock)||0)):'1');}} className="rounded-lg border border-emerald-300"><option value="set">在庫数を指定</option><option value="in">入庫（増やす）</option><option value="out">出庫（減らす）</option></select><input type="number" disabled={isSaving} min={scanDirection==='set'?'0':'1'} step="1" value={scanQuantity} onChange={e=>setScanQuantity(e.target.value)} aria-label={scanDirection==='set'?'変更後の在庫数':'入出庫数量'} className="min-h-11 w-24 rounded-lg border border-emerald-300 px-2 text-center text-base"/><button type="button" onClick={()=>void handleScannedStockAdd()} disabled={isSaving} className="flex-1 min-h-11 rounded-lg bg-emerald-600 px-3 text-sm font-bold text-white disabled:opacity-50">{isSaving?'保存中…':scanDirection==='set'?'在庫数を保存':'この数量の入出庫を保存'}</button></div></div>}
