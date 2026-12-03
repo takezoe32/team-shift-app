@@ -40,7 +40,10 @@ import HandoffEntry from './components/HandoffEntry';
 import { canChangeHandoff, findLiveTask } from './handoffEdit.mjs';
 import BarcodeScannerModal from './components/BarcodeScannerModal';
 import ScanUnreadNotice from './components/ScanUnreadNotice';
-import InventoryReplacementField from './components/InventoryReplacementField';
+import InventoryDiscontinuedFields from './components/InventoryDiscontinuedFields';
+import InventoryEditForm from './components/InventoryEditForm';
+import SavedNotice from './components/SavedNotice';
+import { inventoryEditChanges, replacementFields, replacementSavedMessage } from './inventoryEdit.mjs';
 import InventoryProductSearch from './components/InventoryProductSearch';
 import CalendarBlocks from './components/CalendarBlocks';
 import LeaveSummary from './components/LeaveSummary';
@@ -3193,42 +3196,13 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
   };
   useEffect(() => () => { ++lookupRequestRef.current; }, []);
   const [editingId, setEditingId] = useState(null);
-  const [editingKind, setEditingKind] = useState('');
-  const [editingName, setEditingName] = useState('');
-  const [editingManufacturer, setEditingManufacturer] = useState('');
-  const [editingModelNumber, setEditingModelNumber] = useState('');
-  const [editingDiscontinued, setEditingDiscontinued] = useState(false);
-  const [editingReplacementId, setEditingReplacementId] = useState('');
-  const [editingReplacementNote, setEditingReplacementNote] = useState('');
-  const [editingShelfNumber, setEditingShelfNumber] = useState('');
-  const [editingUsageLocation, setEditingUsageLocation] = useState('');
-  const [editingBarcode, setEditingBarcode] = useState('');
-  const [editingMinStock, setEditingMinStock] = useState('0');
-  const [editingOcrOpen, setEditingOcrOpen] = useState(false);
-  const [editingPhoto, setEditingPhoto] = useState(null);
-  const [editingPhotoPreview, setEditingPhotoPreview] = useState('');
-  const [editingImageRemoved, setEditingImageRemoved] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(null); // { id, text }: the product just saved from its 編集 form
   const editingPhotoUploadRef = useRef(null);
   const editingSaveRef = useRef(false);
-  useEffect(() => () => { if (editingPhotoPreview) URL.revokeObjectURL(editingPhotoPreview); }, [editingPhotoPreview]);
-  const selectEditingPhoto = file => {
-    if (editingSaveRef.current) return;
+  const cancelEdit = dirty => {
+    if (!confirmEditDiscard(dirty, editingSaveRef.current)) return;
     editingPhotoUploadRef.current = null;
-    setEditingPhoto(file);
-    setEditingPhotoPreview(file ? URL.createObjectURL(file) : '');
-    setEditingImageRemoved(false);
-  };
-  const cancelEdit = () => {
-    if (!confirmEditDiscard(true, editingSaveRef.current)) return;
     setEditingId(null);
-    setEditingOcrOpen(false);
-    selectEditingPhoto(null);
-  };
-  const removeEditingImage = () => {
-    if (editingSaveRef.current) return;
-    if (!window.confirm('商品画像を削除しますか？「保存」を押すと反映されます。')) return;
-    selectEditingPhoto(null);
-    setEditingImageRemoved(true);
   };
   const [stockDrafts, setStockDrafts] = useState({});
   const [uploadingImageId, setUploadingImageId] = useState(null);
@@ -3268,7 +3242,7 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
         }
         imageData = uploadedProductPhotoRef.current.data;
       }
-      await addInventoryItem({ id: 'inventory_' + Date.now(), kind, name, manufacturer: normalizeInventoryName(newManufacturer), modelNumber: normalizeInventoryName(newModelNumber), shelfNumber: normalizeInventoryName(newShelfNumber), discontinued: newDiscontinued, replacementProductId: newReplacementId, replacementNote: newReplacementNote.trim(), usageLocation, barcode, minStock, stock, ...imageData });
+      await addInventoryItem({ id: 'inventory_' + Date.now(), kind, name, manufacturer: normalizeInventoryName(newManufacturer), modelNumber: normalizeInventoryName(newModelNumber), shelfNumber: normalizeInventoryName(newShelfNumber), ...replacementFields({ discontinued: newDiscontinued, replacementProductId: newReplacementId, replacementNote: newReplacementNote }), usageLocation, barcode, minStock, stock, ...imageData });
       setNewProductPhoto(null);
       setSelectedYahooImage(null);
       setNewProductPhotoPreview('');
@@ -3299,67 +3273,41 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
     if (isSaving || uploadingImageId) return false;
     if (editingId === item.id) return true;
     if (editingId && !confirmEditDiscard(true)) return false;
-    selectEditingPhoto(null);
-    setEditingOcrOpen(false);
+    editingPhotoUploadRef.current = null;
+    setSavedNotice(null);
     setEditingId(item.id);
-    setEditingKind(normalizeInventoryName(item.kind));
-    setEditingName(normalizeInventoryName(item.name));
-    setEditingManufacturer(normalizeInventoryName(item.manufacturer));
-    setEditingModelNumber(normalizeInventoryName(item.modelNumber));
-    setEditingDiscontinued(!!item.discontinued);
-    setEditingReplacementId(item.replacementProductId || '');
-    setEditingReplacementNote(item.replacementNote || '');
-    setEditingShelfNumber(normalizeInventoryName(item.shelfNumber));
-    setEditingUsageLocation(normalizeInventoryName(item.usageLocation));
-    setEditingBarcode(normalizeInventoryName(item.barcode));
-    setEditingMinStock(String(Math.max(0, Number(item.minStock) || 0)));
     return true;
   };
 
-  const handleEdit = async (item) => {
+  // 保存する of the 編集 form (InventoryEditForm): throws the message the form shows when it cannot be saved.
+  const handleEdit = async (item, values, { photo, imageRemoved }) => {
     if (isSaving || editingSaveRef.current) return;
-    const kind = normalizeInventoryName(editingKind);
-    const name = normalizeInventoryName(editingName);
-    const usageLocation = normalizeInventoryName(editingUsageLocation);
-    const barcode = normalizeInventoryName(editingBarcode);
-    const minStock = Number(editingMinStock);
-    if (!hasInventoryProductDetails({ kind, name, manufacturer: editingManufacturer, modelNumber: editingModelNumber })) { alert('種類・商品名・メーカー・型番のいずれかを入力してください。'); return; }
-    if (!Number.isInteger(minStock) || minStock < 0) { alert('発注基準数は0以上の整数を入力してください。'); return; }
-    if (barcode && inventoryItems.some(other => other.id !== item.id && normalizeInventoryName(other.barcode) === barcode)) { alert('同じバーコードがすでに登録されています。'); return; }
-    if (name && inventoryItems.some(other => other.id !== item.id && normalizeInventoryName(other.name).toLowerCase() === name.toLowerCase())) {
-      alert('同じ商品名がすでに登録されています。'); return;
-    }
+    const changes = inventoryEditChanges(inventoryItems, item.id, values);
     editingSaveRef.current = true;
     setIsSaving(true);
     try {
       let imageChanges = {};
-      if (editingPhoto) {
-        if (editingPhotoUploadRef.current?.file !== editingPhoto) {
-          const prepared = await prepareInventoryImage(editingPhoto);
+      if (photo) {
+        if (editingPhotoUploadRef.current?.file !== photo) {
+          const prepared = await prepareInventoryImage(photo);
           const uploaded = await uploadTaskImageToCloudinary(prepared);
-          editingPhotoUploadRef.current = { file: editingPhoto, data: {
+          editingPhotoUploadRef.current = { file: photo, data: {
             imageUrl: uploaded.secure_url, imageName: prepared.name || '',
             imagePublicId: uploaded.public_id || '', imageBytes: Number(uploaded.bytes || prepared.size || 0)
           } };
         }
         imageChanges = editingPhotoUploadRef.current.data;
-      } else if (editingImageRemoved) {
+      } else if (imageRemoved) {
         imageChanges = { imageUrl: '', imageName: '', imagePublicId: '', imageBytes: 0 };
       }
-      await editInventoryItem(item.id, { kind, name, manufacturer: normalizeInventoryName(editingManufacturer), modelNumber: normalizeInventoryName(editingModelNumber), shelfNumber: normalizeInventoryName(editingShelfNumber), discontinued: editingDiscontinued, replacementProductId: editingReplacementId, replacementNote: editingReplacementNote.trim(), usageLocation, barcode, minStock, ...imageChanges });
-      setEditingPhoto(null);
-      setEditingPhotoPreview('');
-      setEditingImageRemoved(false);
-      setEditingOcrOpen(false);
+      await editInventoryItem(item.id, { ...changes, ...imageChanges });
       editingPhotoUploadRef.current = null;
       setEditingId(null);
-      setEditingKind('');
-      setEditingName('');
-      setEditingUsageLocation('');
-      setEditingBarcode('');
+      setSavedNotice({ id: item.id, text: replacementSavedMessage(inventoryItems, item, changes) });
+      requestAnimationFrame(() => document.getElementById('inventory-product-' + item.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     } catch (error) {
       console.error('商品情報の更新に失敗しました:', error);
-      alert('商品情報を更新できませんでした。入力内容・画像を確認して再試行してください。');
+      throw new Error(/[ぁ-んァ-ヶ一-龠]/.test(error?.message || '') ? error.message : '商品情報を保存できませんでした。通信の状態・入力内容・画像を確認して、もう一度「保存する」を押してください。', { cause: error });
     } finally { editingSaveRef.current = false; setIsSaving(false); }
   };
 
@@ -3561,30 +3509,14 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
         const minStock = Math.max(0, item.minStock === undefined ? 2 : Number(item.minStock) || 0);
         const low = stock <= minStock;
         const stockValue = stockDrafts[item.id] ?? String(stock);
+        if (editingId === item.id) return <div key={item.id} id={'inventory-product-' + item.id} className="rounded-xl border-2 border-blue-400 bg-white p-3 sm:p-4 shadow-md">
+          <InventoryEditForm key={item.id} item={item} items={inventoryItems} saving={isSaving} onSave={(values, image) => handleEdit(item, values, image)} onCancel={cancelEdit} onRegister={addInventoryItem}/>
+        </div>;
         return <div key={item.id} id={'inventory-product-' + item.id} className={`rounded-xl border p-3 sm:p-4 space-y-3 ${low?'border-red-300 bg-red-50':'border-gray-200 bg-white'}`}>
+          {savedNotice?.id === item.id && <SavedNotice onClose={() => setSavedNotice(null)}>{savedNotice.text}</SavedNotice>}
           <div className="flex items-start gap-2">
             <div className={`min-w-0 flex-1 ${low?'text-red-700':'text-gray-800'}`}>
-              {editingId === item.id ? <div className="space-y-2">
-                <div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2">
-                  <div className="text-xs font-bold text-gray-700">商品画像・ラベル</div>
-                  {(editingPhotoPreview || (!editingImageRemoved && item.imageUrl)) && <img src={editingPhotoPreview || item.imageUrl} alt="編集中の商品画像" className="max-h-48 w-full rounded-lg object-contain"/>}
-                  {editingPhotoPreview && <p className="text-xs text-blue-700">この写真を商品画像として保存します。</p>}
-                  {editingImageRemoved && <p className="text-xs text-red-600">商品画像を削除します。保存するまでは反映されません。</p>}
-                  <button type="button" disabled={isSaving} onClick={()=>setEditingOcrOpen(open=>!open)} className="min-h-11 w-full rounded-lg border border-indigo-300 bg-indigo-50 px-3 text-sm font-bold text-indigo-900 disabled:opacity-50">{editingOcrOpen ? 'ラベル読み取りを閉じる' : 'ラベルを撮影・追加する'}</button>
-                  {(editingPhoto || (!editingImageRemoved && item.imageUrl)) && <ActionIconButton action="delete" type="button" disabled={isSaving} onClick={removeEditingImage} className=""/>}
-                  {editingImageRemoved && <button type="button" disabled={isSaving} onClick={()=>setEditingImageRemoved(false)} className="min-h-11 text-sm font-bold text-gray-600">画像の削除を取り消す</button>}
-                  {editingOcrOpen && <LabelOcrCapture key={item.id} onUseImage={selectEditingPhoto} disabled={isSaving} onApply={(field,value)=>{const text=normalizeInventoryName(value).slice(0,120);if(field==='name')setEditingName(text);if(field==='manufacturer')setEditingManufacturer(text);if(field==='modelNumber')setEditingModelNumber(text);}}/>}
-                </div>
-                <label className="block text-xs font-bold text-gray-600">種類（任意）<input value={editingKind} onChange={e=>setEditingKind(e.target.value)} maxLength={80} placeholder="種類（省略可）" className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-                <label className="block text-xs font-bold text-gray-600">商品名（任意）<input autoFocus value={editingName} onChange={e=>setEditingName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void handleEdit(item);}if(e.key==='Escape'){cancelEdit();}}} maxLength={120} className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-                <label className="block text-xs font-bold text-gray-600">メーカー（任意）<input value={editingManufacturer} onChange={e=>setEditingManufacturer(e.target.value)} maxLength={120} className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"/></label>
-                <label className="block text-xs font-bold text-gray-600">型番（任意）<input value={editingModelNumber} onChange={e=>setEditingModelNumber(e.target.value)} maxLength={120} className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"/></label>
-                <label className="block text-xs font-bold text-gray-600">棚番号（任意）<input value={editingShelfNumber} onChange={e=>setEditingShelfNumber(e.target.value)} maxLength={80} placeholder="例：A-01" className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-        <label className="block text-xs font-bold text-gray-600">使用箇所（任意）<input value={editingUsageLocation} onChange={e=>setEditingUsageLocation(e.target.value)} maxLength={120} placeholder="使用箇所（省略可）" className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2"><label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={editingDiscontinued} onChange={e=>setEditingDiscontinued(e.target.checked)}/>生産終了</label><InventoryReplacementField items={inventoryItems} selfId={item.id} value={editingReplacementId} onChange={setEditingReplacementId} disabled={isSaving} onRegister={addInventoryItem}/><label className="block text-xs font-bold">代替時の注意事項（任意）<textarea value={editingReplacementNote} onChange={e=>setEditingReplacementNote(e.target.value)} maxLength={500} rows={2} placeholder="口金・寸法・明るさなど" className="mt-1 w-full border border-gray-300 rounded-lg bg-white p-2 text-sm"/></label><p className="text-xs text-gray-600">代替品は一覧から選ぶか、カメラでバーコード・QRコードを読み取って選びます。読み取った商品が未登録なら、その場で登録できます。旧商品の残り在庫も入出庫できます。</p></div>
-                <label className="block text-xs font-bold text-gray-600">バーコード番号<input value={editingBarcode} onChange={e=>setEditingBarcode(e.target.value)} maxLength={80} className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-                <label className="block text-xs font-bold text-gray-600">発注基準数<input type="number" min="0" step="1" value={editingMinStock} onChange={e=>setEditingMinStock(e.target.value)} className="mt-1 w-full min-h-10 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white text-gray-800"/></label>
-              </div> : <div>
+              <div>
                 <div className="text-xs text-gray-500">{kind || '種類未設定'}</div>
                 <div className="font-bold text-sm break-words">{name}</div>
                 {item.manufacturer && <div className="mt-1 text-xs text-gray-600">メーカー：{item.manufacturer}</div>}
@@ -3594,17 +3526,17 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
                 {item.barcode && <div className="mt-1 text-[11px] text-gray-500">バーコード：{item.barcode}</div>}
                 <div className="mt-1 text-[11px] text-gray-500">発注基準：{minStock}個</div>
                 {renderReplacementInfo(item)}
-              </div>}
+              </div>
               {low && <div className="mt-1 text-[11px] font-black text-red-600">在庫わずか・補充してください</div>}
             </div>
-            {editingId === item.id ? <div className="flex gap-1 shrink-0"><button type="button" disabled={isSaving} onClick={()=>void handleEdit(item)} className="min-h-10 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold disabled:opacity-50">保存</button><button type="button" disabled={isSaving} onClick={cancelEdit} className="min-h-10 px-3 rounded-lg border border-gray-300 bg-white text-xs font-bold">取消</button></div> : <div className="flex gap-1 shrink-0">
+            <div className="flex gap-1 shrink-0">
               <label title="商品画像を保存" aria-label={name+'の画像を保存'} className={`w-10 h-10 rounded-lg border border-blue-200 bg-white text-blue-600 flex items-center justify-center cursor-pointer ${uploadingImageId===item.id?'opacity-50 pointer-events-none':''}`}>
                 {uploadingImageId===item.id ? <Loader2 size={16} className="animate-spin"/> : <ImageIcon size={16}/>}
                 <input type="file" accept="image/*" className="hidden" disabled={uploadingImageId===item.id || isSaving} onChange={e=>{const file=e.target.files?.[0];if(file)void handleImageUpload(item,file);e.target.value='';}}/>
               </label>
               <ActionIconButton action="edit" type="button" disabled={isSaving || !!uploadingImageId} onClick={()=>startEdit(item)} aria-label={name+'の商品情報を編集'} className=""/>
               <ActionIconButton action="delete" type="button" onClick={()=>void handleDelete(item)} disabled={isSaving || uploadingImageId===item.id} aria-label={name+'を削除'} className=""/>
-            </div>}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" aria-label={name+'の在庫を1個減らす'} disabled={stock<=0 || isSaving} onClick={()=>void adjustInventoryStock(item.id,-1)} className="w-10 h-10 rounded-xl border border-gray-300 bg-white text-xl font-bold disabled:opacity-30">−</button>
@@ -3650,7 +3582,7 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
         <label className="block text-xs font-bold text-gray-600">型番（任意）<input value={newModelNumber} onChange={e=>setNewModelNumber(e.target.value)} maxLength={120} className="mt-1 w-full min-h-11 border border-gray-300 rounded-xl px-3 py-2.5 text-base"/></label>
         <label className="block text-xs font-bold text-gray-600">棚番号（任意）<input value={newShelfNumber} onChange={e=>setNewShelfNumber(e.target.value)} maxLength={80} placeholder="例：A-01" className="mt-1 w-full min-h-11 border border-gray-300 rounded-xl px-3 py-2.5 text-base"/></label>
         <label className="block text-xs font-bold text-gray-600">使用箇所（任意）<input value={newUsageLocation} onChange={e=>setNewUsageLocation(e.target.value)} placeholder="使用箇所を入力（省略可）" className="mt-1 w-full min-h-11 border border-gray-300 rounded-xl px-3 py-2.5 text-base" maxLength={120}/></label>
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2"><label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={newDiscontinued} onChange={e=>setNewDiscontinued(e.target.checked)}/>生産終了</label><InventoryReplacementField items={inventoryItems} value={newReplacementId} onChange={setNewReplacementId} disabled={isSaving} onRegister={addInventoryItem}/><label className="block text-xs font-bold">代替時の注意事項（任意）<textarea value={newReplacementNote} onChange={e=>setNewReplacementNote(e.target.value)} maxLength={500} rows={2} placeholder="口金・寸法・明るさなど" className="mt-1 w-full border border-gray-300 rounded-lg bg-white p-2 text-sm"/></label><p className="text-xs text-gray-600">代替品は一覧から選ぶか、カメラでバーコード・QRコードを読み取って選びます。読み取った商品が未登録なら、その場で登録できます。旧商品の残り在庫も入出庫できます。</p></div>
+        <InventoryDiscontinuedFields items={inventoryItems} discontinued={newDiscontinued} onDiscontinued={setNewDiscontinued} replacementId={newReplacementId} onReplacement={setNewReplacementId} note={newReplacementNote} onNote={setNewReplacementNote} saveLabel="商品を追加" disabled={isSaving} onRegister={addInventoryItem}/>
         <div className="flex items-center gap-3"><label className="text-sm font-bold text-gray-600 flex-1" htmlFor="inventory-new-min-stock">発注基準数</label><input id="inventory-new-min-stock" type="number" min="0" step="1" value={newMinStock} onChange={e=>setNewMinStock(e.target.value)} className="w-28 min-h-11 border border-gray-300 rounded-xl px-3 py-2 text-base text-right"/></div>
         <div className="flex items-center gap-3"><label className="text-sm font-bold text-gray-600 flex-1" htmlFor="inventory-new-stock">初期在庫数</label><input id="inventory-new-stock" type="number" inputMode="numeric" min="0" step="1" value={newStock} onChange={e=>setNewStock(e.target.value)} className="w-28 min-h-11 border border-gray-300 rounded-xl px-3 py-2 text-base text-right"/></div>
         <button type="submit" disabled={isSaving || !hasInventoryProductDetails({ kind: newKind, name: newName, manufacturer: newManufacturer, modelNumber: newModelNumber })} className="w-full min-h-11 rounded-xl bg-blue-600 text-white font-bold text-sm disabled:opacity-50">{isSaving?'登録中…':'商品を追加'}</button>
