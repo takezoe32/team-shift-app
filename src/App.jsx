@@ -43,7 +43,9 @@ import ScanUnreadNotice from './components/ScanUnreadNotice';
 import InventoryDiscontinuedFields from './components/InventoryDiscontinuedFields';
 import InventoryEditForm from './components/InventoryEditForm';
 import SavedNotice from './components/SavedNotice';
+import InventorySharedStock from './components/InventorySharedStock';
 import { inventoryEditChanges, replacementFields, replacementSavedMessage } from './inventoryEdit.mjs';
+import { inventoryStockStatus } from './inventoryStockGroup.mjs';
 import InventoryProductSearch from './components/InventoryProductSearch';
 import CalendarBlocks from './components/CalendarBlocks';
 import LeaveSummary from './components/LeaveSummary';
@@ -3472,7 +3474,9 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
   };
 
   const sortedItems = sortInventoryItems(inventoryItems, sortOrder);
-  const needsReplenishment = item => Math.max(0, Number(item.stock) || 0) <= Math.max(0, item.minStock === undefined ? 2 : Number(item.minStock) || 0);
+  // 補充商品: a product with a 代替品 is counted together with it (inventoryStockGroup.mjs).
+  const stockStatus = inventoryStockStatus(inventoryItems);
+  const needsReplenishment = item => !!stockStatus.get(item.id)?.low;
   const replenishmentItems = sortedItems.filter(needsReplenishment);
   const remainingItems = sortedItems.filter(item=>!needsReplenishment(item));
   const barcodedItems = remainingItems.filter(item=>normalizeInventoryName(item.barcode));
@@ -3507,7 +3511,8 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
         const usageLocation = normalizeInventoryName(item.usageLocation);
         const stock = Math.max(0, Number(item.stock) || 0);
         const minStock = Math.max(0, item.minStock === undefined ? 2 : Number(item.minStock) || 0);
-        const low = stock <= minStock;
+        const shared = stockStatus.get(item.id);
+        const low = shared ? shared.low : stock <= minStock;
         const stockValue = stockDrafts[item.id] ?? String(stock);
         if (editingId === item.id) return <div key={item.id} id={'inventory-product-' + item.id} className="rounded-xl border-2 border-blue-400 bg-white p-3 sm:p-4 shadow-md">
           <InventoryEditForm key={item.id} item={item} items={inventoryItems} saving={isSaving} onSave={(values, image) => handleEdit(item, values, image)} onCancel={cancelEdit} onRegister={addInventoryItem}/>
@@ -3524,8 +3529,9 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
                 {item.shelfNumber && <div className="mt-1 text-xs text-gray-600">棚番号：{item.shelfNumber}</div>}
                 {usageLocation && <div className="mt-1 text-xs text-gray-600">使用箇所：{usageLocation}</div>}
                 {item.barcode && <div className="mt-1 text-[11px] text-gray-500">バーコード：{item.barcode}</div>}
-                <div className="mt-1 text-[11px] text-gray-500">発注基準：{minStock}個</div>
+                {!shared?.head && <div className="mt-1 text-[11px] text-gray-500">発注基準：{minStock}個</div>}
                 {renderReplacementInfo(item)}
+                <InventorySharedStock status={shared}/>
               </div>
               {low && <div className="mt-1 text-[11px] font-black text-red-600">在庫わずか・補充してください</div>}
             </div>
@@ -3598,7 +3604,7 @@ const InventoryView = ({ section = 'list', onSectionChange, inventoryItems = [],
       {section === 'history' && <section className="rounded-2xl border border-gray-200 bg-white p-4 space-y-2"><div className="flex items-center gap-2"><History size={17} className="text-gray-500"/><h3 className="text-sm font-black text-gray-700">在庫変動履歴</h3></div><p className="text-[11px] text-gray-500">入庫・在庫調整・タスク使用・タスク削除による戻しを記録します。月末の実在庫との差異は「在庫数を保存」で調整し、履歴を確認してください。</p>{inventoryMovements.length ? <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">{[...inventoryMovements].sort((a,b)=>String(b.timestamp||'').localeCompare(String(a.timestamp||''))).slice(0,50).map(entry=><div key={entry.id} className="py-2 text-xs"><div className="flex items-start justify-between gap-2"><span className="font-bold text-gray-700">{entry.productName || '商品'}</span><span className={`font-black tabular-nums ${Number(entry.delta||0)<0?'text-red-600':'text-emerald-700'}`}>{Number(entry.delta||0)>0?'+':''}{Number(entry.delta||0)}個</span></div><div className="mt-0.5 text-gray-500">{entry.typeLabel || entry.type || '在庫変更'} ・ {entry.timestamp ? japanDateTime(entry.timestamp) : ''}</div>{entry.stockBefore !== undefined && <div className="mt-0.5 text-gray-600">在庫：{entry.stockBefore} → {entry.stockAfter}個</div>}{entry.actorName && <div className="mt-0.5 text-gray-600">操作：{entry.actorName}</div>}{entry.reason && <div className="mt-0.5 text-gray-600">理由：{entry.reason}</div>}</div>)}</div> : <p className="py-2 text-xs text-gray-400">まだ履歴はありません。今後の在庫変更から記録されます。</p>}</section>}
       {section === 'register' && <>
       <div><span style={{ margin: '15px 15px 15px 15px' }}><a href="https://developer.yahoo.co.jp/sitemap/">Webサービス by Yahoo! JAPAN</a></span></div>
-      <p className="text-[11px] text-gray-500">在庫が商品ごとの発注基準数以下になると赤く表示されます。登録済み商品はJANコードで表示します。未登録商品はYahoo検索・Google検索・手入力を利用できます。販売店の情報はメーカー公式確認済みではありません。商品名・型番・セット数量を確認して保存してください。</p>
+      <p className="text-[11px] text-gray-500">在庫が商品ごとの発注基準数以下になると赤く表示されます。代替品が登録されている商品は、代替品と在庫を合計して判定します。登録済み商品はJANコードで表示します。未登録商品はYahoo検索・Google検索・手入力を利用できます。販売店の情報はメーカー公式確認済みではありません。商品名・型番・セット数量を確認して保存してください。</p>
       </>}
     </div>
     {scannerOpen && <BarcodeScannerModal onDetected={handleBarcodeDetected} onClose={()=>setScannerOpen(false)}/>}
