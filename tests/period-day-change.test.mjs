@@ -81,3 +81,41 @@ test('個人タスク：期間を設定し直す操作は、これまでどお�
   const saved = plan.teamData.tasks['2026-11-20'].u1[0];
   assert.deepEqual([saved.periodStartDate, saved.periodEndDate], ['2026-12-05', '2026-12-08']);
 });
+
+// --- The partner page's edit form (日付 and 作業期間の終了日 are saved together) ---
+import { formPeriod, periodDropsWork, periodTaskChanges } from '../src/periodTask.mjs';
+
+test('パートナーの編集フォーム：日付を期間の終了日より後にすると、期間は付かず、その日のタスクになる', () => {
+  assert.deepEqual(formPeriod('2026-12-20', '2026-11-30', null), NONE);
+  assert.deepEqual(formPeriod('2026-12-20', '', null), NONE);
+  assert.deepEqual(formPeriod('2026-12-01', '2026-12-05', null), { periodStartDate: '2026-12-01', periodEndDate: '2026-12-05', repeat: null });
+  assert.deepEqual(formPeriod('2026-12-01', '2026-12-01', null), { periodStartDate: '2026-12-01', periodEndDate: '2026-12-01', repeat: null });
+  // The saved task goes to これからの予定 and has no 未終了 mark.
+  const saved = mergePartnerImageChanges({ ...past, periodStartDate: '2026-11-30', periodEndDate: '2026-11-30' }, { date: '2026-12-20', ...formPeriod('2026-12-20', '2026-11-30', null) }, actor);
+  assert.equal(groupOf(saved), 'upcoming');
+  assert.equal(isPartnerOverdue(saved, now), false);
+});
+
+test('パートナーの編集フォーム：繰り返しはそのまま保存する。終了日が開始日より前の繰り返しは断る', () => {
+  const weekly = { type: 'weekly', weekdays: [5] };
+  assert.deepEqual(formPeriod('2026-12-04', '', weekly), { periodStartDate: '2026-12-04', periodEndDate: '', repeat: weekly });
+  assert.deepEqual(formPeriod('2026-12-04', '2027-03-31', weekly), { periodStartDate: '2026-12-04', periodEndDate: '2027-03-31', repeat: weekly });
+  assert.throws(() => formPeriod('2026-12-04', '2026-11-30', weekly), /繰り返しの終了日は開始日以降/);
+});
+
+test('作業終了の記録：期間を外したあとのタスクは記録が履歴なので、編集や新しい期間の設定を止めない', () => {
+  const cleared = { id: 'c', partnerName: '業者', subject: '漏水調査', date: '2026-12-04', time: '09:00', periodStartDate: '', periodEndDate: '', repeat: null, dailyWork: { '2026-10-28': {}, '2026-12-02': {} } };
+  assert.equal(periodDropsWork(cleared, '2026-12-04', ''), false);
+  assert.equal(periodDropsWork(cleared, '2026-12-10', '2026-12-15'), false);
+  const changes = periodTaskChanges(cleared, { action: 'set', startDate: '2026-12-10', endDate: '2026-12-15' }, actor, cleared.date);
+  assert.deepEqual([changes.periodStartDate, changes.periodEndDate], ['2026-12-10', '2026-12-15']);
+});
+
+test('作業終了の記録：期間が付いているタスクは、記録のある日を期間から外せない（これまでどおり）', () => {
+  const running = { ...past, periodEndDate: '2026-12-10', dailyWork: { '2026-11-20': {}, '2026-12-02': {} } };
+  assert.equal(periodDropsWork(running, '2026-11-20', '2026-12-10'), false);
+  assert.equal(periodDropsWork(running, '2026-11-25', '2026-12-10'), true);
+  assert.equal(periodDropsWork(running, '2026-11-20', '2026-11-30'), true);
+  assert.equal(periodDropsWork(running, '2026-11-20', ''), false, '終了日のない繰り返しは開始日だけ見る');
+  assert.throws(() => periodTaskChanges(running, { action: 'set', startDate: '2026-11-25', endDate: '2026-12-10' }, actor, running.date), /作業終了の記録がある日/);
+});

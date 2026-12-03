@@ -43,6 +43,20 @@ export function nextOccurrence(item, from) {
 }
 // A repeat whose last day has passed: it has no more occurrences, so the open lists stop showing it.
 export const isRepeatOver = (item, today) => isRecurringTask(item) && !!repeatEnd(item) && !nextOccurrence(item, today);
+// 作業終了 records that a period from start to end ('' = a repeat without a last day) would leave outside. Only a task that
+// has a period now is checked: once its period was removed (日程が確定, a day change) the records are history and must not
+// stop an edit or a new period.
+export const periodDropsWork = (item, start, end) => isPeriodTask(item) && Object.keys(item.dailyWork || {}).some(day => day < start || (!!end && day > end));
+// The entry / edit form's 日付, 終了日 and 繰り返し → the period fields to save. A 作業期間の終了日 before the day gives no
+// period (the day was moved past the period: the task becomes a task of that day, like periodAfterDayChange).
+export function formPeriod(date, periodEnd, repeat) {
+  const rule = normalizeRepeat(repeat);
+  if (rule) {
+    if (periodEnd && periodEnd < date) throw new Error('繰り返しの終了日は開始日以降を選んでください。');
+    return { periodStartDate: date, periodEndDate: periodEnd || '', repeat: rule };
+  }
+  return periodEnd && periodEnd >= date ? { periodStartDate: date, periodEndDate: periodEnd, repeat: null } : { periodStartDate: '', periodEndDate: '', repeat: null };
+}
 export function periodTaskChanges(item, operation, actor, sourceDate, ownerUid, now = new Date().toISOString()) {
   if (!item || !actor?.id || actor.role === 'viewer' || actor.readOnly) throw new Error('このタスクを変更できません。');
   const partner = Object.hasOwn(item, 'partnerName');
@@ -66,11 +80,11 @@ export function periodTaskChanges(item, operation, actor, sourceDate, ownerUid, 
       if (!validDay(start)) throw new Error('開始日を選んでください。');
       const last = end || '';
       if (last && (!validDay(last) || last < start)) throw new Error('繰り返しの終了日は開始日以降を選んでください。');
-      if (Object.keys(item.dailyWork || {}).some(day => day < start || (last && day > last))) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
+      if (periodDropsWork(item, start, last)) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
       return { periodStartDate: start, periodEndDate: last, repeat };
     }
     if (!validDay(start) || !validDay(end) || end < start) throw new Error('終了日は開始日以降を選んでください。');
-    if (Object.keys(item.dailyWork || {}).some(day => day < start || day > end)) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
+    if (periodDropsWork(item, start, end)) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
     return { periodStartDate: start, periodEndDate: end, repeat: null };
   }
   if (operation.action !== 'daily') throw new Error('操作が不正です。');

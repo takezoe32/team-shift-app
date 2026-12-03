@@ -24,7 +24,7 @@ import TaskPeriodPanel from './components/TaskPeriodPanel';
 import PartnerNameSettings from './components/PartnerNameSettings';
 import TaskKindTabs from './components/TaskKindTabs';
 import TaskRepeatFields from './components/TaskRepeatFields';
-import { isPeriodTask, taskOnDay, periodTaskChanges, taskDisplayDay, isTaskPast, isDailyWorkFinished, isRecurringTask, isRepeatOver, normalizeRepeat, periodAfterDayChange } from './periodTask.mjs';
+import { isPeriodTask, taskOnDay, periodTaskChanges, taskDisplayDay, isTaskPast, isDailyWorkFinished, isRecurringTask, isRepeatOver, normalizeRepeat, periodAfterDayChange, formPeriod, periodDropsWork } from './periodTask.mjs';
 import { calendarMemberGroups } from './calendarMemberList.mjs';
 import PeriodDayChangeNote from './components/PeriodDayChangeNote';
 import { japanToday, japanDateTime, calendarDate } from './japanTime.mjs';
@@ -653,7 +653,7 @@ const CalendarView = ({ calendarNote, saveCalendarNote, meterSaves, currentDate,
   <div className="flex flex-wrap items-center justify-between gap-1"><span className="rounded-full bg-blue-600 text-white px-2 py-0.5 text-xs font-bold">今日</span><span className="text-xs font-bold text-blue-700">{taskDisplayDay(item, item.date, todayStr).replace(/-/g, '/')}</span><span className="text-lg font-bold text-gray-900">{item.time || '--:--'}{item.endTime && <span className="ml-1 text-sm text-gray-600">〜 {item.endTime}</span>}</span><ImportantBadge important={item.important}/></div>
   <div className="text-base font-bold text-gray-900 whitespace-pre-wrap break-words"><span className="text-sm text-purple-700">{item.partnerName || 'パートナー未設定'} ／ </span>{item.subject || (item.content || '').split(/\r?\n/)[0] || '件名未設定'}</div>
   <div className="flex flex-wrap justify-between gap-1 text-xs text-gray-600"><span>担当：{partnerAssigneeIds(item).map(id => (sortedUsers || []).find(user => user.id === id)?.name).filter(Boolean).join('・') || '未設定'}</span><span className="font-bold text-blue-700">詳細を開く ›</span>{hasUnreadPartnerHandoff(item,currentUserUid) && <span className="font-bold text-orange-800">申し送りあり</span>}</div>
-</div> : <>{isTaskPast(item, item.date, todayStr)?<span className="shrink-0 text-[8px] font-bold text-red-500 whitespace-nowrap">未終了 {item.date.replace(/-/g,'/')}</span>:<span className="shrink-0 text-[8px] font-bold text-blue-600 whitespace-nowrap">{item.date?item.date.replace(/-/g,'/'):'日付なし'}</span>}<span className="shrink-0 text-[8px] text-gray-500">{item.time||'--:--'}</span><ImportantBadge important={item.important}/><span className="shrink-0 max-w-24 text-[9px] font-bold text-purple-600 truncate">{item.partnerName||'パートナー未設定'}</span><span className="min-w-0 flex-1 text-[10px] font-bold text-gray-800 truncate">{item.subject||(item.content||'').split(/\r?\n/)[0]||'件名未設定'}</span>{hasUnreadPartnerHandoff(item,currentUserUid)&&<span className="shrink-0 w-1.5 h-1.5 bg-blue-500 rounded-full shrink-0 mt-1" title="申し送りあり" aria-label="申し送りあり"></span>}<span className="w-full text-[10px] text-gray-600 whitespace-normal break-words">担当：{partnerAssigneeIds(item).map(id => (sortedUsers || []).find(user => user.id === id)?.name).filter(Boolean).join('・') || '未設定'}</span></>}</button>;
+</div> : <>{isTaskPast(item, item.date, todayStr)?<span className="shrink-0 text-[8px] font-bold text-red-500 whitespace-nowrap">未終了 {item.date.replace(/-/g,'/')}</span>:<span className="shrink-0 text-[8px] font-bold text-blue-600 whitespace-nowrap">{(calendarTaskDay(item,item.date,todayStr)||item.date||'').replace(/-/g,'/')||'日付なし'}</span>}<span className="shrink-0 text-[8px] text-gray-500">{item.time||'--:--'}</span><ImportantBadge important={item.important}/><span className="shrink-0 max-w-24 text-[9px] font-bold text-purple-600 truncate">{item.partnerName||'パートナー未設定'}</span><span className="min-w-0 flex-1 text-[10px] font-bold text-gray-800 truncate">{item.subject||(item.content||'').split(/\r?\n/)[0]||'件名未設定'}</span>{hasUnreadPartnerHandoff(item,currentUserUid)&&<span className="shrink-0 w-1.5 h-1.5 bg-blue-500 rounded-full shrink-0 mt-1" title="申し送りあり" aria-label="申し送りあり"></span>}<span className="w-full text-[10px] text-gray-600 whitespace-normal break-words">担当：{partnerAssigneeIds(item).map(id => (sortedUsers || []).find(user => user.id === id)?.name).filter(Boolean).join('・') || '未設定'}</span></>}</button>;
   const renderCalendarTask = task => <button type="button" key={`${task.taskDate}-${task.ownerUid}-${task.id}`} onClick={()=>{setDetailTask(task);setSelectedAssigneeIds(task.assigneeIds);setAssigneeUpdateMessage('');setIsEditingTask(false);}} className={`w-full text-left bg-white min-w-0 transition-colors ${task.important === true ? '!border-red-500 !border-2' : ''} ${taskDisplayDay(task, task.taskDate, todayStr) === todayStr ? 'min-h-[88px] border-2 border-blue-500 rounded-2xl p-2 shadow-sm hover:bg-blue-50' : 'min-h-11 border border-blue-100 rounded-md px-2 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 hover:border-blue-300 active:bg-blue-50'}`}>{taskDisplayDay(task, task.taskDate, todayStr) === todayStr ? <div className="space-y-1">
   <div className="flex flex-wrap items-center justify-between gap-1"><span className="rounded-full bg-blue-600 text-white px-2 py-0.5 text-xs font-bold">今日</span><span className="text-xs font-bold text-blue-700">{taskDisplayDay(task, task.taskDate, todayStr).replace(/-/g, '/')}</span><ImportantBadge important={task.important}/><span className="text-sm font-bold text-orange-700">終了予定 {task.endTime || '未設定'}</span></div>
   <div className="text-base font-bold text-gray-900 whitespace-pre-wrap break-words">{task.subject || task.text || '📷 画像タスク'}</div>
@@ -2487,6 +2487,8 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
   };
 
   // The same kind row as the member form; it is hidden while a registered partner task is being edited.
+  // 日付 was moved past 作業期間の終了日: saving gives no period (formPeriod), so the form says so first.
+  const periodEndNote = !partnerRepeat && partnerPeriodEnd && date && partnerPeriodEnd < date ? <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm font-bold text-amber-900">作業期間の終了日（{partnerPeriodEnd.replace(/-/g, '/')}）が日付より前です。保存すると期間は付かず、{date.replace(/-/g, '/')}だけのタスクになります。</p> : null;
   const kindTabs = editingItemId ? null : <TaskKindTabs value="partner" disabled={isSaving} onChange={kind => onKind?.(kind, quickPartnerOpen)}/>;
   // Required fields, shown on the form (badge, red box, list above the save button).
   const partnerRequired = [['パートナー名', !!String(partnerName || '').trim()], ['どこ？で何を？（件名）', !!subject.trim()], ['日付', !!date], ['開始時間', !!time], ['担当者', !!assigneeUid]];
@@ -2506,13 +2508,15 @@ const PartnerView = ({ partnerItems, partnerNames, addPartnerItem, updatePartner
     try {
       const addedImages = await uploadTaskAttachments(newPartnerImages, setPartnerUploadProgress);
       const currentItem = editingItemId ? (partnerItems || []).find(item => item.id === editingItemId) : null;
-      if (Object.keys(currentItem?.dailyWork || {}).some(day => partnerRepeat ? day < date || (partnerPeriodEnd && day > partnerPeriodEnd) : !partnerPeriodEnd || day < date || day > partnerPeriodEnd)) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
+      // 日付 moved past 作業期間の終了日 saves no period (formPeriod); a period that stays must keep its 作業終了 records inside.
+      const period = formPeriod(date, partnerPeriodEnd, partnerRepeat);
+      if (period.periodStartDate && periodDropsWork(currentItem, period.periodStartDate, period.periodEndDate)) throw new Error('作業終了の記録がある日を期間から外すことはできません。');
       const images = mergeTaskImages(currentItem, addedImages);
       const { imageUrl = '', imageName = '', imagePublicId = '', imageBytes = 0 } = images.find(media=>media.mediaType !== 'video' && media.mediaType !== 'file') || {};
       const hasNewUpdate = !!(content.trim() || addedImages.length);
       const newUpdate = hasNewUpdate ? createPartnerUpdate(content.trim(), currentUser, addedImages, editingItemId ? 'handoff' : 'initial') : null;
       const updates = newUpdate ? [newUpdate] : [];
-      const itemData = { images, periodStartDate: partnerPeriodEnd || partnerRepeat ? date : '', periodEndDate: partnerPeriodEnd || '', repeat: normalizeRepeat(partnerRepeat), partnerName, important: partnerImportant, subject: subject.trim(), assigneeUid, assigneeIds: partnerAssignees, date, time, endTime, content: content.trim() || currentItem?.content || '', updates, createdByUid: editingItemId ? (currentItem?.createdByUid || '') : (currentUser?.id || ''), createdByName: editingItemId ? (currentItem?.createdByName || '') : (currentUser?.name || ''), ...(imageUrl ? { imageUrl, imageName, imagePublicId, imageBytes, imageUploadedAt: new Date().toISOString() } : {}) };
+      const itemData = { images, ...period, partnerName, important: partnerImportant, subject: subject.trim(), assigneeUid, assigneeIds: partnerAssignees, date, time, endTime, content: content.trim() || currentItem?.content || '', updates, createdByUid: editingItemId ? (currentItem?.createdByUid || '') : (currentUser?.id || ''), createdByName: editingItemId ? (currentItem?.createdByName || '') : (currentUser?.name || ''), ...(imageUrl ? { imageUrl, imageName, imagePublicId, imageBytes, imageUploadedAt: new Date().toISOString() } : {}) };
       if (editingItemId) {
         const savedItemId = editingItemId;
         await debugLog?.('INFO', action + '.firestore.update.start', { itemId: savedItemId, itemData });
@@ -2640,7 +2644,7 @@ form={<>
 <ImportantToggle value={partnerImportant} onChange={setPartnerImportant} disabled={isSaving}/>
 <label className="block font-bold">詳しい内容<textarea rows={3} value={content} onChange={e => setContent(e.target.value)} placeholder="例：1階ロビーの電球を交換する" className="w-full mt-2 border border-gray-300 rounded-xl bg-white p-3 text-base"/></label>
 <ImagePicker files={newPartnerImages} onChange={setNewPartnerImages} disabled={isSaving}/>
-<TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} labelClassName="block font-bold" inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>
+<TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} labelClassName="block font-bold" inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>{periodEndNote}
 <QuarterHourTime label="終了予定時間" value={endTime} onChange={setEndTime}/>
 </MoreFields>
 <RequiredSummary missing={missingRequired(partnerRequired)}/><TaskSaveProgress progress={partnerUploadProgress}/>
@@ -2782,7 +2786,7 @@ form={<>
 
             {editingItemId && <PartnerUpdateHistory currentUserUid={currentUser.id} item={editingPartnerItem} onChange={operation => updatePartnerItem(editingPartnerItem.id, { handoffOperation: operation })}/>}
             <label className="block">
-<TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>
+<TaskRepeatFields repeat={partnerRepeat} onRepeat={setPartnerRepeat} periodEnd={partnerPeriodEnd} onPeriodEnd={setPartnerPeriodEnd} min={date} disabled={isSaving} inputClassName="w-full min-h-12 mt-1 border rounded-xl bg-white p-3 text-base"/>{periodEndNote}
               <span className="text-[10px] font-bold text-gray-500">{editingItemId ? '今回の申し送り・追記（任意）' : '詳しい内容（任意）'}</span>
               <textarea
                 value={content}
