@@ -94,6 +94,15 @@ export function taskDisplayDay(item, sourceDate, today) {
   if (isRecurringTask(item)) return nextOccurrence(item, today) || item.periodStartDate;
   return isPeriodTask(item) && taskOnDay(item, sourceDate, today) ? today : sourceDate;
 }
+// Changing the day of a task that has a period (not a repeat) makes it a single-day task of the new day — the same result
+// as 日程が確定（期間を解除）; the 作業終了 records stay as history. Without this the lists kept judging the task by its old
+// period, so a rescheduled task stayed in 未終了のまま. A day after the period's last day also removes the period when it
+// is saved unchanged: that is a task rescheduled before this rule existed.
+// from / to: the task's day before and after the save. Returns the fields to merge ({} = the period stays).
+export function periodAfterDayChange(item, from, to) {
+  if (isRecurringTask(item) || !isPeriodTask(item) || !validDay(to)) return {};
+  return to !== from || to > item.periodEndDate ? { periodStartDate: '', periodEndDate: '', repeat: null } : {};
+}
 export function isTaskPast(item, sourceDate, today) {
   if (isRecurringTask(item)) return false;
   return !item?.completed && (isPeriodTask(item) ? item.periodEndDate < today : sourceDate < today);

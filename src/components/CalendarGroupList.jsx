@@ -12,12 +12,11 @@ function Fold({ label, items, render, warn = false }) {
 }
 // groups: { today, overdue, upcoming } from splitCalendarList. The overdue fold comes first (above today's rows,
 // so it is not missed), today's rows are always shown, and the coming rows are folded below.
-// foldUpcoming: false shows the coming rows with today's (the member list of a chosen later day).
-export default function CalendarGroupList({ groups, render, emptyToday, foldUpcoming = true }) {
-  const shown = foldUpcoming ? groups.today : [...groups.today, ...groups.upcoming];
+export default function CalendarGroupList({ groups, render, emptyToday }) {
+  const shown = groups.today;
   return <div className="space-y-1.5">
     <Fold label="未終了のまま" items={groups.overdue} render={render} warn/>
     {shown.length ? shown.map(render) : <p className="py-1 text-[11px] text-gray-500">{emptyToday}</p>}
-    {foldUpcoming && <Fold label="これからの予定" items={groups.upcoming} render={render}/>}
+    <Fold label="これからの予定" items={groups.upcoming} render={render}/>
   </div>;
 }

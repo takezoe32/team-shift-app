@@ -1,4 +1,5 @@
 import { changeHandoff } from './handoffEdit.mjs';
+import { periodAfterDayChange } from './periodTask.mjs';
 export function getTaskImages(item) {
   const images = [...(Array.isArray(item?.images) ? item.images : []), ...(item?.imageUrl ? [item] : [])];
   const seen = new Set();
@@ -11,6 +12,8 @@ export function mergePartnerImageChanges(current, changes, actor) {
     return { ...current, ...other, ...changeHandoff(current, handoffOperation, 'content', actor) };
   }
   const next = { ...current, ...changes };
+  // An edit that changes the day without saving a period of its own (the calendar's edit form): periodAfterDayChange.
+  if (Object.hasOwn(changes, 'date') && !Object.hasOwn(changes, 'periodStartDate')) Object.assign(next, periodAfterDayChange(current, current.date, changes.date));
   if (Array.isArray(changes.images)) next.images = mergeTaskImages(current, changes.images);
   if (Array.isArray(changes.updates)) {
     const updates = [...(current.updates?.length ? current.updates : current.content ? [{ id: 'legacy_' + current.id, text: current.content, authorUid: current.createdByUid || '', authorName: current.createdByName || '登録時の内容', createdAt: current.createdAt || null, kind: 'initial' }] : [])];
