@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
 import { safeTaskFileUrl } from '../taskFiles.mjs';
+import { memberFetch } from '../memberFetch';
 export default function TaskFileViewer({file,onClose}){
  const dialog=useRef(null),[preview,setPreview]=useState(null),[error,setError]=useState('');
  const download=safeTaskFileUrl(file.imageUrl);
@@ -12,12 +13,12 @@ export default function TaskFileViewer({file,onClose}){
   const load=async()=>{
    try{
     if(!download)throw new Error('添付ファイルのリンクを確認できません。');
-    const response=await fetch(download+'&mode=preview',{signal:controller.signal}),info=await response.json();if(!response.ok)throw new Error(info.error||'ファイルを表示できませんでした。');
+    const response=await memberFetch(download+'&mode=preview',{signal:controller.signal}),info=await response.json();if(!response.ok)throw new Error(info.error||'ファイルを表示できませんでした。');
     if(info.kind==='drive'){
      const url=new URL(info.url);if(url.origin!=='https://drive.google.com'||!/^\/file\/d\/[A-Za-z0-9_-]+\/preview$/.test(url.pathname))throw new Error('プレビューの接続先を確認できません。');
      if(!controller.signal.aborted)setPreview({...info,openUrl:url.href.replace(/preview$/, 'view')});return;
     }
-    const responseFile=await fetch(download,{signal:controller.signal});if(!responseFile.ok){const data=await responseFile.json();throw new Error(data.error||'ファイルを読み込めませんでした。');}
+    const responseFile=await memberFetch(download,{signal:controller.signal});if(!responseFile.ok){const data=await responseFile.json();throw new Error(data.error||'ファイルを読み込めませんでした。');}
     if(info.kind==='text'){const text=await responseFile.text();if(!controller.signal.aborted)setPreview({...info,text});}
     else if(info.kind==='pdf'){const bytes=await responseFile.blob();if(controller.signal.aborted)return;objectUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));setPreview({...info,url:objectUrl});}
     else throw new Error('このファイルはダウンロードして確認してください。');

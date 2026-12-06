@@ -1,4 +1,5 @@
 import { reportAppIncident } from './appIncident.mjs';
+import { memberFetch, useMemberSession } from './memberFetch';
 import { isHarmlessWindowError } from './windowError.mjs';
 import InventoryAccessQr from './components/InventoryAccessQr';
 import CalendarPeriodBars, { CalendarPeriodSpace } from './components/CalendarPeriodBars';
@@ -234,7 +235,7 @@ const uploadTaskAttachments = async (files, onProgress = () => {}) => {
   const saved = await uploadTaskImages(media, onProgress);
   for (const file of documents) {
     if (!taskDocumentUploadCache.has(file)) {
-      const result = await uploadTaskDocuments([file], writeIdentity.user, onProgress);
+      const result = await uploadTaskDocuments([file], writeIdentity.user, onProgress, memberFetch);
       taskDocumentUploadCache.set(file, result[0]);
     }
     saved.push(taskDocumentUploadCache.get(file));
@@ -3685,6 +3686,8 @@ export default function App() {
   useJapanDay(setSelectedDate);
   const [authError, setAuthError] = useState('');
   const [firebaseUser, setFirebaseUser] = useState(null);
+  // 検針 and the task attachments need the member session: kept alive from the app login (memberFetch.js).
+  useMemberSession(firebaseUser && currentUser?.id && currentUser.role !== 'viewer' ? currentUser.id : '');
   const [authReady, setAuthReady] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [dataError, setDataError] = useState('');

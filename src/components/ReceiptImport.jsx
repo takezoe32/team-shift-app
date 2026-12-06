@@ -8,6 +8,7 @@ import { confirmEditDiscard, useEditGuard } from '../editGuard';
 import { parseReceiptText, receiptSummary, receiptValidation, receiptTsv } from '../receiptImport.mjs';
 import { listReceiptDrafts, saveReceiptDraft, openReceiptDraft, deleteReceiptDraft, shrinkReceiptPhoto, RECEIPT_DRAFT_DAYS, RECEIPT_DRAFT_MAX } from '../receiptDrafts.mjs';
 import { japanDateTime } from '../japanTime.mjs';
+import { memberFetch } from '../memberFetch';
 const initialForm = buyer => ({ buyer:buyer || '', date:'', shop:'ナフコ', department:'管理', account:'消耗品費', month:'', total:'' });
 const yen = value => value === null ? '未確認' : `¥${value.toLocaleString('ja-JP')}`;
 const fieldStyle = 'mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base';
@@ -32,11 +33,11 @@ export default function ReceiptImport({ buyer, userId, onClose }) {
   useEditGuard(dirty || busy,busy);
   useEffect(()=>{ firstHeading.current?.focus(); const current=session.current; return ()=>{++current.token;clearTimeout(current.timer);void current.worker?.terminate().catch(()=>{});}; },[]);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
-  const refreshDrafts=async()=>{setDraftNote('');try{setDrafts(await listReceiptDrafts());}catch(error){setDrafts([]);setDraftNote(error.message);}};
-  useEffect(()=>{let active=true;listReceiptDrafts().then(list=>{if(active)setDrafts(list);}).catch(error=>{if(active){setDrafts([]);setDraftNote(error.message);}});return ()=>{active=false;};},[]);
-  const saveDraft=async()=>{if(!file||draftBusy)return;setDraftBusy(true);setDraftNote('一時保存中…');try{const saved=await saveReceiptDraft(userId,await shrinkReceiptPhoto(file));setDraft(saved);setDrafts(current=>[saved,...(current||[]).filter(item=>item.id!==saved.id)]);setDraftNote('一時保存しました。PCで同じアカウントでログインし、レシート取込の「一時保存したレシート」から開いて入力できます。');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
-  const openDraft=async item=>{if(draftBusy||session.current.busy)return;setDraftBusy(true);setDraftNote('レシートを開いています…');try{const image=await openReceiptDraft(item.id);setDraftNote(selectImage(image,item)?'一時保存したレシートを開きました。「文字を読み取る」から進めてください。':'');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
-  const removeDraft=async item=>{if(draftBusy||!window.confirm(japanDateTime(item.savedAt)+' に一時保存したレシートを削除しますか？'))return;setDraftBusy(true);try{await deleteReceiptDraft(userId,item.id);setDrafts(current=>(current||[]).filter(entry=>entry.id!==item.id));if(draft?.id===item.id)setDraft(null);setDraftNote('一時保存を削除しました。');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
+  const refreshDrafts=async()=>{setDraftNote('');try{setDrafts(await listReceiptDrafts(memberFetch));}catch(error){setDrafts([]);setDraftNote(error.message);}};
+  useEffect(()=>{let active=true;listReceiptDrafts(memberFetch).then(list=>{if(active)setDrafts(list);}).catch(error=>{if(active){setDrafts([]);setDraftNote(error.message);}});return ()=>{active=false;};},[]);
+  const saveDraft=async()=>{if(!file||draftBusy)return;setDraftBusy(true);setDraftNote('一時保存中…');try{const saved=await saveReceiptDraft(userId,await shrinkReceiptPhoto(file),memberFetch);setDraft(saved);setDrafts(current=>[saved,...(current||[]).filter(item=>item.id!==saved.id)]);setDraftNote('一時保存しました。PCで同じアカウントでログインし、レシート取込の「一時保存したレシート」から開いて入力できます。');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
+  const openDraft=async item=>{if(draftBusy||session.current.busy)return;setDraftBusy(true);setDraftNote('レシートを開いています…');try{const image=await openReceiptDraft(item.id,memberFetch);setDraftNote(selectImage(image,item)?'一時保存したレシートを開きました。「文字を読み取る」から進めてください。':'');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
+  const removeDraft=async item=>{if(draftBusy||!window.confirm(japanDateTime(item.savedAt)+' に一時保存したレシートを削除しますか？'))return;setDraftBusy(true);try{await deleteReceiptDraft(userId,item.id,memberFetch);setDrafts(current=>(current||[]).filter(entry=>entry.id!==item.id));if(draft?.id===item.id)setDraft(null);setDraftNote('一時保存を削除しました。');}catch(error){setDraftNote(error.message);}finally{setDraftBusy(false);}};
   useEffect(()=>{
     if(!preview)return;
     let active=true;const image=new Image();image.src=preview;

@@ -3,6 +3,7 @@ import { APP_ORIGIN, configuration, cookies, seal, unseal, verifyRequest, fault 
 import { verifyLineAccountCredential, appLineMemberPath } from './_lib/line-account.js';
 import { privateMemberPath } from './_lib/line-private.js';
 import { makeLineStore, lineConfigPath } from './_lib/line-store.js';
+import { verifyIncidentToken } from './_lib/incident-auth.js';
 
 const MEMBER = '__Host-teamshift_line_member', FLOW = '__Host-teamshift_line_flow';
 const sharedPath = 'app_data/shared_state';
@@ -16,13 +17,21 @@ const memberFor = (state, uid, email) => {
   const matches = Object.values(state?.users || {}).filter(item => item.role !== 'viewer' && emailOf(item.email) === email);
   return user && user.role !== 'viewer' && emailOf(user.email) === email && matches.length === 1 ? user : null;
 };
+// The member session (cookie MEMBER, 30 days) is what 検針 and the task attachments ask for. It is made by a Google
+// sign-in (action session) or, since 2026-12-06, from the app's own login (action renew) — so those screens stay usable
+// as long as the app itself is logged in, like the calendar. `verified` is when Google last proved the member; renew
+// keeps it and never moves it forward, and linking a LINE account still needs that proof within 30 days.
+const SESSION_MS = 30 * 86400000;
+// A cookie from before `verified` was recorded was always made by the Google proof, 30 days before it expires.
+const verifiedAt = member => Number(member?.verified ?? (member ? member.expires - SESSION_MS : 0)) || 0;
 function readMember(req, config, now) {
   try {
     const member = unseal(cookies(req)[MEMBER], config.secret);
     return member.purpose === 'line-member' && member.expires > now() ? member : null;
   } catch { return null; }
 }
-export function createLineLoginHandler({ env = globalThis.process.env, configure = configuration, makeStore = makeLineStore, verifyGoogle = verifyLineAccountCredential, fetcher = fetch, now = Date.now } = {}) {
+const readVerifiedMember = (req, config, now) => { const member = readMember(req, config, now); return member && verifiedAt(member) > now() - SESSION_MS ? member : null; };
+export function createLineLoginHandler({ env = globalThis.process.env, configure = configuration, makeStore = makeLineStore, verifyGoogle = verifyLineAccountCredential, verifyApp = verifyIncidentToken, fetcher = fetch, now = Date.now } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -51,13 +60,24 @@ export function createLineLoginHandler({ env = globalThis.process.env, configure
         if (typeof req.body.credential !== 'string' || req.body.credential.length > 10000 || typeof req.body.appUid !== 'string') throw fault(400, '本人確認をやり直してください。');
         const email = await verifyGoogle(req.body.credential), uid = req.body.appUid;
         if (!memberFor(await store.read(sharedPath), uid, email)) throw fault(403, 'アプリに登録された自分のGoogleアカウントで確認してください。');
-        res.setHeader('Set-Cookie', setCookie(MEMBER, seal({ purpose: 'line-member', uid, email, expires: now() + 30 * 86400000 }, config.secret), 30 * 86400));
+        res.setHeader('Set-Cookie', setCookie(MEMBER, seal({ purpose: 'line-member', uid, email, verified: now(), expires: now() + SESSION_MS }, config.secret), 30 * 86400));
+        return res.status(200).json({ authenticated: true });
+      }
+      if (req.method === 'POST' && req.body?.action === 'renew') {
+        // The app's own login (its Firebase ID token, made for a registered member by api/app-auth.js) stands in for the Google sign-in.
+        const proof = await verifyApp(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+        const uid = String(proof.sub || ''), email = emailOf(proof.appEmail);
+        if (!uid || !email || req.body.appUid !== uid) throw fault(401, 'アプリにログインし直してください。');
+        if (!memberFor(await store.read(sharedPath), uid, email)) throw fault(403, 'アプリに登録された自分のGoogleアカウントで確認してください。');
+        const current = readMember(req, config, now);
+        const verified = current && current.uid === uid && current.email === email ? verifiedAt(current) : 0;
+        res.setHeader('Set-Cookie', setCookie(MEMBER, seal({ purpose: 'line-member', uid, email, verified, expires: now() + SESSION_MS }, config.secret), 30 * 86400));
         return res.status(200).json({ authenticated: true });
       }
       if (!ready) throw fault(503, 'LINEログインの初回設定がまだ完了していません。');
       if (req.method === 'POST') {
         if (req.body?.action !== 'start') throw fault(400, '操作を確認してください。');
-        const member = readMember(req, config, now);
+        const member = readVerifiedMember(req, config, now);
         if (!member || member.uid !== req.body.appUid) throw fault(401, 'アプリと同じGoogleアカウントで本人確認してください。');
         const state = randomBytes(32).toString('hex'), nonce = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
         const path = flowPath(state), browser = randomBytes(32).toString('hex');
@@ -77,7 +97,7 @@ export function createLineLoginHandler({ env = globalThis.process.env, configure
       const path = flowPath(state);
       const flow = await store.transact([path], values => {
         const value = values[path];
-        const member = readMember(req, config, now);
+        const member = readVerifiedMember(req, config, now);
         if (!value || value.used || value.expires <= now() || value.browserHash !== hash(browser) || !member || member.uid !== value.uid || member.email !== value.email) throw fault(400, '連携を最初からやり直してください。');
         return { writes: [{ path, value: { ...value, used: true } }], result: value };
       });

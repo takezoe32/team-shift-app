@@ -9,6 +9,7 @@ const timestamp = Date.parse('2026-10-19T03:00:00Z'), userId = 'U' + 'a'.repeat(
 const sharedPath = 'app_data/shared_state';
 function fixture() {
   let time = timestamp, failure = '', identityPatch = {};
+  const appEmails = {};
   const docs = { [lineConfigPath]: { ownerUid: 'owner', status: 'connected', groupId: 'G1' }, [sharedPath]: { users: { owner: { email: 'owner@example.com', role: 'admin' }, staff: { email: 'staff@example.com', role: 'staff' } }, teamData: { tasks: {} } } };
   const store = { ensurePrivate: async () => {}, read: async path => structuredClone(docs[path] || null), transact: async (paths, plan) => {
     const result = plan(Object.fromEntries(paths.map(path => [path, structuredClone(docs[path] || null)])));
@@ -29,9 +30,13 @@ function fixture() {
   const handler = createLineLoginHandler({ env, configure: () => ({ ready: true, secret: Buffer.alloc(32, 9).toString('base64') }), makeStore: () => store, verifyGoogle: async credential => {
     if (credential === 'bad') throw new Error('secret upstream response');
     return credential + '@example.com';
+  }, verifyApp: async token => {
+    if (!String(token).startsWith('app:')) throw Object.assign(new Error('ログインを確認してください。'), { status: 401 });
+    const uid = token.slice(4);
+    return { sub: uid, appMember: true, appEmail: appEmails[uid] ?? uid + '@example.com' };
   }, fetcher, now: () => time });
-  const run = async ({ body, url = '/api/line-login', method = body ? 'POST' : 'GET', origin = 'https://team-shift-app.vercel.app', useCookies = true } = {}) => {
-    const headers = { origin, 'content-type': 'application/json', cookie: useCookies ? Object.entries(jar).map(([key, value]) => key + '=' + value).join('; ') : '' };
+  const run = async ({ body, url = '/api/line-login', method = body ? 'POST' : 'GET', origin = 'https://team-shift-app.vercel.app', useCookies = true, token = '' } = {}) => {
+    const headers = { origin, 'content-type': 'application/json', cookie: useCookies ? Object.entries(jar).map(([key, value]) => key + '=' + value).join('; ') : '', ...(token ? { authorization: 'Bearer ' + token } : {}) };
     const res = { code: 200, headers: {}, setHeader(key, value) { this.headers[key] = value; }, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, end() { return this; } };
     await handler({ method, url, body, headers }, res);
     for (const value of [].concat(res.headers['Set-Cookie'] || [])) { const [key, item] = value.split(';')[0].split('='); if (item) jar[key] = item; else delete jar[key]; }
@@ -40,7 +45,8 @@ function fixture() {
   const session = (uid = 'staff') => run({ body: { action: 'session', appUid: uid, credential: uid } });
   const start = async (uid = 'staff') => { await session(uid); const result = await run({ body: { action: 'start', appUid: uid } }); assert.equal(result.code, 200); return new URL(result.body.url); };
   const callback = (url, extra = 'code=auth-code', options = {}) => run({ url: '/api/line-login?state=' + url.searchParams.get('state') + '&' + extra, ...options });
-  return { docs, store, jar, env, requests, run, session, start, callback, setTime: value => { time = value; }, fail: value => { failure = value; }, identity: value => { identityPatch = value; } };
+  const renew = (uid = 'staff', token = 'app:' + uid) => run({ body: { action: 'renew', appUid: uid }, token });
+  return { docs, store, jar, env, requests, run, session, start, callback, renew, appEmails, now: () => time, setTime: value => { time = value; }, fail: value => { failure = value; }, identity: value => { identityPatch = value; } };
 }
 test('verified member links LINE without an emailed/manual code, preserving shared tasks', async () => {
   const f = fixture(), url = await f.start();
@@ -128,4 +134,64 @@ test('missing setup is explicit, session cookies are protected and logout clears
   assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 401);
   const invalid = await f.run({ body: { action: 'session', appUid: 'staff', credential: 'bad' } });
   assert.equal(JSON.stringify(invalid.body).includes('upstream'), false);
+});
+
+// --- 2026-12-06: the app login renews the member session (検針・添付ファイル), without a new Google sign-in ---
+import { unseal } from '../api/_lib/report-auth.js';
+const DAY = 86400000, secretOf = () => Buffer.alloc(32, 9).toString('base64');
+const memberOf = f => unseal(f.jar['__Host-teamshift_line_member'], secretOf());
+test('アプリにログイン中なら、Googleの本人確認なしでメンバーの確認を作り直せる（30日有効）', async () => {
+  const f = fixture();
+  const result = await f.renew();
+  assert.equal(result.code, 200);
+  assert.match(result.headers['Set-Cookie'], /HttpOnly; Secure; SameSite=Lax; Max-Age=2592000$/);
+  const member = memberOf(f);
+  assert.deepEqual([member.purpose, member.uid, member.email, member.expires], ['line-member', 'staff', 'staff@example.com', f.now() + 30 * DAY]);
+  // 30日たって切れても、アプリのログインがあれば作り直せる
+  f.setTime(f.now() + 31 * DAY);
+  assert.equal((await f.renew()).code, 200);
+  assert.equal(memberOf(f).expires, f.now() + 30 * DAY);
+});
+test('アプリのログインを確認できない・他人のID・登録のない人・閲覧専用の人は、作り直せない', async () => {
+  const f = fixture();
+  assert.equal((await f.run({ body: { action: 'renew', appUid: 'staff' } })).code, 401);
+  assert.equal((await f.renew('staff', 'bad-token')).code, 401);
+  assert.equal((await f.renew('owner', 'app:staff')).code, 401);
+  assert.equal((await f.renew('staff', 'app:staff').then(() => f.run({ body: { action: 'renew', appUid: 'staff' }, token: 'app:staff', origin: 'https://evil.example' }))).code, 403);
+  assert.equal((await f.renew('gone')).code, 403);
+  f.appEmails.staff = 'other@example.com';
+  assert.equal((await f.renew()).code, 403);
+  delete f.appEmails.staff;
+  f.docs[sharedPath].users.staff.role = 'viewer';
+  assert.equal((await f.renew()).code, 403);
+  f.appEmails.staff = '';
+  assert.equal((await f.renew()).code, 401);
+});
+test('LINE連携は今までどおり、30日以内のGoogle本人確認が必要（アプリのログインだけでは始められない）', async () => {
+  const f = fixture();
+  await f.renew();
+  assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 401);
+  // Googleで本人確認すれば始められる。その後に作り直しても、確認した時刻は引き継ぐ
+  await f.session();
+  const verified = memberOf(f).verified;
+  assert.equal(verified, f.now());
+  f.setTime(f.now() + 10 * DAY);
+  await f.renew();
+  assert.equal(memberOf(f).verified, verified);
+  assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 200);
+  // 作り直しを続けても、Googleの本人確認から30日を過ぎたらLINE連携はやり直し
+  f.setTime(f.now() + 15 * DAY); await f.renew();
+  f.setTime(f.now() + 6 * DAY); await f.renew();
+  assert.equal(memberOf(f).verified, verified);
+  assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 401);
+});
+test('この変更より前に作られた確認（確認時刻の記録なし）は、期限の30日前にGoogleで確認したものとして扱う', async () => {
+  const { seal } = await import('../api/_lib/report-auth.js');
+  const f = fixture();
+  f.jar['__Host-teamshift_line_member'] = seal({ purpose: 'line-member', uid: 'staff', email: 'staff@example.com', expires: f.now() + 5 * DAY }, secretOf());
+  assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 200);
+  await f.renew();
+  assert.equal(memberOf(f).verified, f.now() - 25 * DAY);
+  f.setTime(f.now() + 6 * DAY);
+  assert.equal((await f.run({ body: { action: 'start', appUid: 'staff' } })).code, 401);
 });

@@ -3,6 +3,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import DateInput from './DateInput';
 import { useEditGuard,confirmEditDiscard } from '../editGuard';
 import { japanToday } from '../japanTime.mjs';
+import { memberFetch } from '../memberFetch';
 import { METER_FIELDS,canAccessMeters,meterChanges,meterDifference } from '../meterReadings.mjs';
 import { meterFrameBox } from '../meterFrame.mjs';
 import { meterUsageLimits,meterAlertStreaks } from '../meterUsageLimits.mjs';
@@ -16,7 +17,7 @@ const monthName=month=>(month.slice(0,4)===japanToday().slice(0,4)?'':Number(mon
 // The monthly items on the map: only the meters that the daily book does not have (the rest is transferred on save).
 const MONTHLY_MAP_FIELDS=MONTHLY_INPUT_FIELDS.map(f=>({id:f.id,group:f.group,label:f.label,unit:f.unit}));
 const USAGE_LIMITS=meterUsageLimits();
-const readBook=(appUid,params,signal)=>fetch('/api/meter-readings?'+new URLSearchParams({...params,appUid}),{signal}).then(async r=>{const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error),{status:r.status});return data;});
+const readBook=(appUid,params,signal)=>memberFetch('/api/meter-readings?'+new URLSearchParams({...params,appUid}),{signal}).then(async r=>{const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error),{status:r.status});return data;});
 const showNumber=(value,unit='')=>value===null||value===undefined?'未記録':Number(value).toLocaleString('ja-JP',{maximumFractionDigits:8})+(unit?' '+unit:'');
 // 検針: one screen for the 毎朝検針 (daily book) of the chosen day; the 「毎月検針」 checkbox adds that month's 毎月検針
 // (monthly book) to the same map.
@@ -78,7 +79,7 @@ function MeterReadingsForm({currentUser}){
   // keepalive: a save already sent still reaches the server when the screen is switched or the phone goes to another app
   // (browsers only allow it for small requests, so a larger one is sent normally).
   const body=JSON.stringify({action:'save',appUid:currentUser.id,...payload});
-  let r,data;try{r=await fetch('/api/meter-readings',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:body.length<60000});data=await r.json();}catch{throw new Error('通信が途切れたため、保存できたか確認できませんでした（保存中に別のアプリや画面に切り替えた場合など）。入力はこの端末に残っています。もう一度「保存」を押してください。「原本が他の人によって変更されました」と出た場合は、すでに保存できている可能性があります。「原本を再読込」で値を確かめてください。');}
+  let r,data;try{r=await memberFetch('/api/meter-readings',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:body.length<60000});data=await r.json();}catch{throw new Error('通信が途切れたため、保存できたか確認できませんでした（保存中に別のアプリや画面に切り替えた場合など）。入力はこの端末に残っています。もう一度「保存」を押してください。「原本が他の人によって変更されました」と出た場合は、すでに保存できている可能性があります。「原本を再読込」で値を確かめてください。');}
   if(!r.ok)throw new Error(data.error||'保存できませんでした。');
   return data;
  };
@@ -119,7 +120,7 @@ function MeterReadingsForm({currentUser}){
    if(e.data?.type==='meter-map-layout-mode'){if(combined&&snapshot.canManageMap)toggleLayout();return;}
    if(e.data?.type==='meter-map-save-layout'){
     if(combined||!snapshot.canManageMap)return;
-    fetch('/api/meter-readings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save-map',appUid:currentUser.id,...(monthly?{kind}:{}),version:e.data.version,points:e.data.points})}).then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||'配置を保存できませんでした。');setSnapshot(s=>({...s,...data}));mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',...data},window.location.origin);}).catch(err=>{mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',error:err.message},window.location.origin);});return;
+    memberFetch('/api/meter-readings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save-map',appUid:currentUser.id,...(monthly?{kind}:{}),version:e.data.version,points:e.data.points})}).then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||'配置を保存できませんでした。');setSnapshot(s=>({...s,...data}));mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',...data},window.location.origin);}).catch(err=>{mapFrame.current?.contentWindow?.postMessage({type:'meter-map-layout-result',error:err.message},window.location.origin);});return;
    }
    if(e.data?.type==='meter-map-draft'&&!saving&&e.data.edits&&typeof e.data.edits==='object'){
     const edits=Object.fromEntries(Object.entries(e.data.edits).filter(([id,value])=>fields.some(f=>f.id===id)&&!book.formulas[id]&&typeof value==='string'));
