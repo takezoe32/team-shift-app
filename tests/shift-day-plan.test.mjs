@@ -69,21 +69,23 @@ test('変更ログの文章：追加・変更・削除で言い方を変える',
   assert.equal(dayPlanLogText({ oldText: '消防訓練', newText: '' }), '全体の予定「消防訓練」を削除');
 });
 
-test('縦書きの行の高さ：その月でいちばん長い予定が3列に収まる文字数にする', () => {
+test('縦書きの行の高さ：その月でいちばん長い行が、途中で折れずに1列で入る高さにする', () => {
   // 予定がなくても、押して書き込める高さを残す
   assert.equal(dayPlanRowChars([]), 4);
   assert.equal(dayPlanRowChars(['清掃']), 4);
-  // 12文字は 4文字×3列 に収まる
-  assert.equal(dayPlanRowChars(['あ'.repeat(12)]), 4);
-  assert.equal(dayPlanRowChars(['あ'.repeat(13)]), 5);
-  // 改行は列を変える：「消防訓練／十時から／全員参加」は4文字×3列
+  // 「イベント設営」（6文字）は、イベント／設営 に分けず1列で書く
+  assert.equal(dayPlanRowChars(['イベント設営', '5S']), 6);
+  assert.equal(dayPlanColumns('イベント設営', 6), 1);
+  // 入力した人が改行したところだけ、次の列になる
   assert.equal(dayPlanRowChars(['消防訓練\n十時から\n全員参加']), 4);
+  assert.equal(dayPlanColumns('消防訓練\n十時から\n全員参加', 4), 3);
   // 半角の数字も1文字として数える（縦書きでは1文字ずつ立てて並べる）
   assert.equal(dayPlanRowChars(['消防訓練\n10時から\n全員参加']), 5);
-  // 1行が長いと、その行だけで2列使う
-  assert.equal(dayPlanColumns('あ'.repeat(9) + '\nいう', 5), 3);
-  assert.equal(dayPlanRowChars(['あ'.repeat(9) + '\nいう']), 5);
-  // 上限（12文字）を超える分は表では切れる（押すと全文が見える）
+  // 高さの上限（12文字）より長い行だけは、12文字ごとに次の列へ折り返す
+  assert.equal(dayPlanRowChars(['あ'.repeat(12)]), 12);
+  assert.equal(dayPlanRowChars(['あ'.repeat(13)]), 12);
+  assert.equal(dayPlanColumns('あ'.repeat(13), 12), 2);
+  // 3列を超える分は表では切れる（押すと全文が見える）
   assert.equal(dayPlanRowChars(['あ'.repeat(40)]), 12);
   assert.equal(dayPlanColumns('あ'.repeat(40), 12), 4);
   assert.equal(dayPlanColumns('', 12), 0);

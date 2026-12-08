@@ -51,9 +51,10 @@ export function dayPlanColumns(text, rowChars) {
   return cleanDayPlan(text).split('\n').filter(Boolean).reduce((sum, line) => sum + Math.ceil(length(line) / rowChars), 0);
 }
 
-// The height of the row, in characters: the shortest one in which every plan of the month fits `columns` columns,
-// between min and max. A plan that needs more than max is cut off in the table (its full text opens on a tap).
-export function dayPlanRowChars(texts, columns = 3, min = 4, max = 12) {
-  for (let chars = min; chars < max; chars++) if (texts.every(text => dayPlanColumns(text, chars) <= columns)) return chars;
-  return max;
+// The height of the row, in characters: the longest line of the month's plans, so that a line is written in one column
+// and only the line breaks the writer typed start a new one (「イベント設営」 is never split). Between min and max:
+// a line longer than max wraps every max characters.
+export function dayPlanRowChars(texts, min = 4, max = 12) {
+  const longest = Math.max(0, ...texts.flatMap(text => cleanDayPlan(text).split('\n').map(length)));
+  return Math.min(max, Math.max(min, longest));
 }

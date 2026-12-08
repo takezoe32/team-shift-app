@@ -11,7 +11,7 @@ const vertical = chars => ({ writingMode: 'vertical-rl', textOrientation: 'uprig
 
 // days: [{ day, dateStr, weekDay, holiday }] of the month shown. onOpen(day) opens the day (to edit, or to read it all).
 export function ShiftDayPlanRow({ days, plans, todayStr, canEdit, onOpen }) {
-  const chars = dayPlanRowChars(days.map(d => plans?.[d.dateStr] || ''), COLUMNS);
+  const chars = dayPlanRowChars(days.map(d => plans?.[d.dateStr] || ''));
   return <tr>
     <th scope="row" className="sticky left-0 z-10 bg-amber-50 p-2 border-r border-b border-t-2 border-gray-200 border-t-amber-300 text-left align-top shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">
       <div className="font-bold text-gray-800">全体の予定</div>
@@ -75,7 +75,7 @@ export function ShiftDayPlanDialog({ day, text, canEdit, onSave, onClose }) {
         <label htmlFor="shift-day-plan-text" className="block text-sm font-bold text-gray-700">この日の予定（全員に共有されます）</label>
         <textarea id="shift-day-plan-text" rows={3} value={draft} disabled={saving} onChange={event => { setDraft(event.target.value); setError(''); }} placeholder="例：消防訓練" className="w-full rounded-xl border border-gray-300 p-3 text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500"/>
         <div className="flex items-start justify-between gap-3 text-xs text-gray-500">
-          <span>短く書くと、表に全部表示されます。改行すると、表では次の列になります。</span>
+          <span>表では縦書きの1列で表示されます（1列は12文字まで）。改行したところで次の列になります。</span>
           <span className={`shrink-0 font-bold ${tooLong ? 'text-red-600' : ''}`}>{count}／{DAY_PLAN_MAX}文字</span>
         </div>
         {tooLong && <p role="alert" className="text-sm font-bold text-red-600">{DAY_PLAN_MAX}文字以内で入力してください。</p>}
