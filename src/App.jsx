@@ -61,6 +61,8 @@ import { VIEWER_ROLE, withViewerRole, isReadOnlyUser, guardWrites } from './view
 import SharedCalendarNote from './components/SharedCalendarNote';
 import MeterSaveStatus from './components/MeterSaveStatus';
 import { planCalendarNote } from './calendarNote.mjs';
+import { planDayPlan, dayPlanLogText } from './shiftDayPlan.mjs';
+import { ShiftDayPlanRow, ShiftDayPlanDialog } from './components/ShiftDayPlan';
 import ActionIconButton from './components/ActionIconButton';
 import ImportantToggle, { ImportantBadge } from './components/ImportantToggle';
 import CalendarDayPanel from './components/CalendarDayPanel';
@@ -710,8 +712,11 @@ const CalendarView = ({ calendarNote, saveCalendarNote, meterSaves, currentDate,
   </div>;
 };
 
-const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateUserShift, sortedUsers, roles, bulkImportShifts, updateShiftTypes, currentUser, shiftLogs }) => {
+const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateUserShift, sortedUsers, roles, bulkImportShifts, updateShiftTypes, currentUser, shiftLogs, dayPlans, saveDayPlan }) => {
   const readOnly = isReadOnlyUser(currentUser, roles);
+  // 全体の予定 (the row under the members): the day whose plan is open, and who may change it.
+  const [planDay, setPlanDay] = useState(null);
+  const canEditPlan = checkCanManageShift(currentUser, roles);
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const daysInMonth = getDaysInMonth(year, month);
@@ -995,6 +1000,7 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
                 </tr>
               );
             })}
+            <ShiftDayPlanRow days={days} plans={dayPlans} todayStr={todayStr} canEdit={canEditPlan} onOpen={setPlanDay}/>
           </tbody>
         </table>
       </div>
@@ -1020,6 +1026,8 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
                   <span className="font-bold text-gray-800">{log.actorName || '不明なユーザー'}</span>
                   {log.type === 'bulk' ? (
                     <span>が{log.monthLabel || `${month + 1}月`}分のシフトを一括取り込み（{log.changedCount || 0}件変更）</span>
+                  ) : log.type === 'plan' ? (
+                    <span>が{log.targetDate ? log.targetDate.replace(/-/g, '/') : '--'}の{dayPlanLogText(log)}</span>
                   ) : (
                     <span>が{log.targetDate ? log.targetDate.replace(/-/g, '/') : '--'}の{log.targetName || '不明なメンバー'}のシフトを{log.oldLabel || '未定'}→{log.newLabel || '未定'}に変更</span>
                   )}
@@ -1030,6 +1038,8 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
         )}
       </div>
       
+      {planDay && <ShiftDayPlanDialog key={planDay.dateStr} day={planDay} text={dayPlans?.[planDay.dateStr] || ''} canEdit={canEditPlan} onSave={saveDayPlan} onClose={() => setPlanDay(null)}/>}
+
       {editingCell && !readOnly && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40 backdrop-blur-[1px] p-0 md:p-4">
           <div className="bg-white w-full md:max-w-md rounded-t-3xl md:rounded-2xl p-5 shadow-2xl transition-transform animate-in slide-in-from-bottom duration-200">
@@ -3739,6 +3749,7 @@ export default function App() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [debugLogs, setDebugLogs] = useState([]);
   const [shiftLogs, setShiftLogs] = useState({});
+  const [shiftDayPlans, setShiftDayPlans] = useState({});
   const currentUserRef = useRef(null);
   // Firestoreのリアルタイム更新のたびに、現在の画面をログイン初期画面へ戻さないためのフラグ。
   const loginRestoreCompletedRef = useRef(false);
@@ -4036,6 +4047,7 @@ export default function App() {
         setInventoryMovements(Array.isArray(data.inventoryMovements) ? data.inventoryMovements : []);
         setDebugLogs(currentDebugLogs);
         setShiftLogs(currentShiftLogs);
+        setShiftDayPlans(data.shiftDayPlans && typeof data.shiftDayPlans === 'object' ? data.shiftDayPlans : {});
         if (data.shiftTypes) setShiftTypes(data.shiftTypes);
         setRoles(withViewerRole(data.roles || INITIAL_ROLES));
         setRoleNames({ ...(data.roleNames || DEFAULT_ROLE_NAMES), viewer: '閲覧のみ' });
@@ -4608,6 +4620,21 @@ export default function App() {
                 teamData={teamData} 
                 currentUser={currentUser}
                 shiftLogs={shiftLogs}
+                dayPlans={shiftDayPlans}
+                saveDayPlan={async (dateStr, text, baseText) => {
+                  // 全体の予定とその変更ログを、最新の共有データに対して同じ書き込みで保存する。
+                  const plan = await runTransaction(db, async transaction => {
+                    const ref = doc(db, 'app_data', 'shared_state');
+                    const snapshot = await transaction.get(ref);
+                    if (!snapshot.exists()) throw new Error('共有データが見つかりません。');
+                    const next = planDayPlan(snapshot.data().shiftDayPlans, dateStr, text, baseText, { id: currentUser.id, name: currentUser.name, canManageShift: checkCanManageShift(currentUser, roles), readOnly: isReadOnlyUser(currentUser, roles) });
+                    if (next.changed) transaction.update(ref, { [`shiftDayPlans.${dateStr}`]: next.text || deleteField(), [`shiftLogs.${next.monthKey}`]: arrayUnion(next.log) });
+                    return next;
+                  });
+                  if (!plan.changed) return;
+                  setShiftDayPlans(plan.next);
+                  setShiftLogs(logs => ({ ...logs, [plan.monthKey]: [...(logs?.[plan.monthKey] || []).filter(log => log.id !== plan.log.id), plan.log] }));
+                }}
                 updateUserShift={async (dateStr, targetUid, shiftId) => {
                   const oldShiftId = teamData.shifts[dateStr]?.[targetUid] || 'none';
                   const oldShift = shiftTypes.find(s => s.id === oldShiftId) || shiftTypes.find(s => s.id === 'none');
