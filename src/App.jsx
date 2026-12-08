@@ -3095,9 +3095,9 @@ ${error.message || 'もう一度お試しください。'}`); }
                 );
                 return (
                   <section key={dayKey}>
-                    <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between gap-2">
-                      <div className="text-xs font-black text-green-800">{formatDateKey(dayKey)}</div>
-                      <span className="shrink-0 rounded-full bg-green-100 text-green-800 px-2 py-0.5 text-[10px] font-black">{dayEntries.length}件</span>
+                    <div className="px-4 py-3 bg-green-700 border-t-4 border-green-900 flex items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-2 text-base font-black text-white"><CalendarIcon size={18} aria-hidden="true"/>{formatDateKey(dayKey)}</h3>
+                      <span className="shrink-0 rounded-full bg-white text-green-800 px-2.5 py-0.5 text-xs font-black">{dayEntries.length}件</span>
                     </div>
                     <div className="divide-y divide-gray-100">
                       {dayEntries.map(renderEntry)}
