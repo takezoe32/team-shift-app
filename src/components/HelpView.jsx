@@ -1,119 +1,72 @@
-import LineAccountLink from './LineAccountLink';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BookOpen, Calendar, CheckSquare, Table, Package, Menu, MessageCircle, Plus, Minus } from 'lucide-react';
+import { HELP_TREE, openTopic, toggleId, allOpen, topicFromLocation } from '../helpTree.mjs';
+import { TOPICS } from './HelpTopics';
 
-function Steps({ items }) {
-  return <ol className="space-y-3">{items.map((text, index) => <li key={text} className="flex gap-3 items-start"><span className="shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">{index + 1}</span><span className="text-base leading-relaxed pt-0.5">{text}</span></li>)}</ol>;
-}
-function Section({ id, title, children }) {
-  return <section id={id} className="scroll-mt-4 rounded-2xl border border-gray-200 bg-white p-5 sm:p-7 space-y-4"><h2 className="text-xl sm:text-2xl font-bold text-blue-800">{title}</h2>{children}</section>;
-}
-function Note({ children }) {
-  return <p className="rounded-xl bg-blue-50 p-4 text-base leading-relaxed text-gray-700">{children}</p>;
+const ICONS = { 'cat-start': BookOpen, 'cat-calendar': Calendar, 'cat-task': CheckSquare, 'cat-shift': Table, 'cat-inventory': Package, 'cat-more': Menu, 'cat-line': MessageCircle };
+const SKIP_KEY = 'teamshift_skip_help_on_login';
+const REPORT_OWNER = 'mitsutake.takezoe@plandosee.co.jp';
+
+const show = id => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
+
+function Sign({ open }) {
+  const Icon = open ? Minus : Plus;
+  return <span className={`shrink-0 w-7 h-7 rounded-md border-2 flex items-center justify-center ${open ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-600 bg-white text-blue-600'}`}><Icon size={18} strokeWidth={3} aria-hidden="true"/></span>;
 }
 
 export default function HelpView({ currentUser }) {
-  const [skip, setSkip] = useState(() => localStorage.getItem('teamshift_skip_help_on_login') === 'true');
-  const isReportOwner = String(currentUser?.email || '').trim().toLowerCase() === 'mitsutake.takezoe@plandosee.co.jp';
-  const topics = [['calendar', '予定を見る'], ['daily', '個人タスクを登録'], ['finish', 'タスクを終了'], ['period', '期間のある作業'], ['partner', 'パートナーを登録'], ['schedule', '日程を変更'], ['handoff', '申し送りを追加'], ['history', '終了履歴を見る'], ['line', 'LINEから登録'], ['receipt', 'レシート取込'], ['other', 'シフト・在庫・個人メモ']];
+  const [skip, setSkip] = useState(() => localStorage.getItem(SKIP_KEY) === 'true');
+  const isReportOwner = String(currentUser?.email || '').trim().toLowerCase() === REPORT_OWNER;
+  const [start] = useState(() => topicFromLocation(window.location.hash, window.location.search));
+  const [open, setOpen] = useState(() => start ? openTopic(new Set(), start) : new Set(['cat-start', 'help-flow', 'help-menu']));
+  useEffect(() => { if (start) show(start); }, [start]);
+  const go = id => { setOpen(current => openTopic(current, id)); show(id); };
+  const tree = HELP_TREE.map(category => ({ ...category, topics: category.topics.filter(topic => !topic.only || (topic.only === 'reportOwner' && isReportOwner)) }));
+
   return <div className="flex-1 overflow-y-auto bg-slate-50 pb-24 text-gray-800">
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
+    <div className="max-w-3xl mx-auto p-3 sm:p-6 space-y-5">
       <header className="rounded-2xl bg-blue-600 text-white p-6 space-y-4">
         <h1 className="text-2xl sm:text-3xl font-bold">管理課アプリの使い方</h1>
-        <p className="text-lg leading-relaxed">予定を確認する。作業を登録する。終わったら「終了」を押す。この流れで使います。</p>
-        <label className="flex items-start gap-3 bg-white/15 rounded-xl p-4"><input type="checkbox" checked={skip} onChange={event => { setSkip(event.target.checked); localStorage.setItem('teamshift_skip_help_on_login', event.target.checked ? 'true' : 'false'); }} className="mt-1"/><span>次回ログイン時に、この使い方を最初に表示しない</span></label>
+        <p className="text-lg leading-relaxed">予定を確認する。作業を登録する。終わったら「タスクを終了」を押す。この流れで使います。</p>
+        <label className="flex items-start gap-3 bg-white/15 rounded-xl p-4"><input type="checkbox" checked={skip} onChange={event => { setSkip(event.target.checked); localStorage.setItem(SKIP_KEY, event.target.checked ? 'true' : 'false'); }} className="mt-1"/><span>次回ログイン時に、この使い方を最初に表示しない</span></label>
       </header>
-      <Note>画面を移動するときは、一番下のメニューを押します。登録の画面でもメニューは使えます。入力途中の内容があるときは、移動前に確認が出ます。</Note>
-      <nav aria-label="使い方の目次" className="grid grid-cols-2 gap-2">{topics.map(([id, title]) => <a key={id} href={`#help-${id}`} className="min-h-12 rounded-xl bg-white border border-blue-100 px-3 py-3 text-blue-800 font-bold">{title} ↓</a>)}{isReportOwner && <a href="#help-report" className="min-h-12 rounded-xl bg-white border border-blue-100 px-3 py-3 text-blue-800 font-bold">日報プレビュー ↓</a>}</nav>
 
-      <Section id="help-calendar" title="予定を見る：カレンダー">
-        <Steps items={['下の「カレンダー」を押します。', 'カレンダーで出勤・休みを確認します。見たい日付を押すと、その日の個人タスクを確認できます。過去の未終了タスクも表示されます。', 'パートナータスク・個人タスクのカードを押すと、詳しい内容を開けます。']}/>
-        <Note>終了したタスクは、予定していた日ではなく、実際に終了した日に表示されます。カードには「○月○日 終了予定」と「○月○日 ○時○分 終了」の両方が出ます。まだ終了していないタスクは、予定の日に表示されます。</Note>
-        <Note>「本日のタスク（全員）」の一覧では、申し送りがあるタスクは、登録した内容の代わりに最新の申し送り（日付と書いた人つき）を表示します。登録した内容は、カードを押して開くと確認できます。</Note>
-        <Note>カレンダーの下の一覧は、いちばん上に「＋ 未終了のまま（○件）」（期限を過ぎて終わっていないもの）、その下に今日の分、最後に「＋ これからの予定（○件）」の順に並びます。「＋」の付いた見出しは、押すと開きます。未終了の中に重要なタスクがあるときは「うち重要 ○件」と表示します。</Note>
-        <Note>「本日のタスク（全員）」も同じ並びです。先の日付のタスクは「＋ これからの予定」に入ります。カレンダーで先の日を押すと、その日までのタスクが開いた状態で表示されます。個人メモは表示しません。</Note>
-      </Section>
-
-      <Section id="help-daily" title="個人タスクを登録する">
-        <p>下の「タスク」を押すと、最初に個人タスクの登録の画面が開きます。画面の上にある「個人タスク」「パートナータスク」「個人メモ」のボタンで、登録する種類を切り替えます。</p>
-        <Steps items={['「どこで？どんな内容？」に作業を書きます。例：「1階ロビーの電球交換」。この項目は必須です。', '担当者は、最初は自分が選ばれています。変えるときは「変更」を押し、担当する人の名前をすべて選びます。「全員を選ぶ」にチェックを入れると、閲覧のみの人を除く全員をまとめて選べます。', '日付は、最初は今日です。変えるときは日付の欄を押します。', '重要・詳しい内容・写真や書類・繰り返し・作業期間・終了予定時間・使用する商品は、必要なときだけ「＋ ほかの項目も入力する」を押して入力します。', '「登録する」を押します。登録したあとでも、すべての項目を直せます。']}/>
-        <Note>日付は入力欄のカレンダーで選択できます。複数日にわたる作業は「作業期間の終了日」を入れます（1日だけの作業は空欄のまま）。毎週・毎月の作業は「繰り返し」で曜日（複数可）または日にちを指定します。毎週・毎月を選ぶと、欄が「繰り返しの終了日」に変わります。詳しい内容は任意です。</Note>
-        <div className="rounded-xl border border-gray-200 p-4 space-y-2"><p className="font-bold">入力の例</p><p>どこで？どんな内容？：1階ロビーの電球交換</p><p>詳しい内容：空欄でもかまいません</p><p>担当者：竹添・高橋など、作業する人を選択</p></div>
-      </Section>
-
-      <Section id="help-finish" title="作業が終わったら「終了」を押す">
-        <Steps items={['下の「タスク」を押し、上のボタンで「個人タスク」または「パートナータスク」を選びます。', '上の「✓ タスクを終了」を押します。登録直後も、この一覧が表示されます。', '終わった作業を確認して、緑色の「終了」を押します。まだ終わっていない作業は押しません。', '「終了時の状況」を一言で入力します（例：「無事に工事終わりました。」「部品が足りず作業完了していません。」）。入力すると「タスクを終了」を押せます。']}/>
-        <Note>「終了時の状況」は必ず入力します。入力しないとタスクを終了できません。入力した内容は、終了履歴とカレンダーに「終了時の状況」として表示され、終了履歴のキーワード検索でも探せます。日報にも「題名、終了時の状況、担当者（終了：終了を押した人）」の順で記載します。未終了に戻すと消え、次に終了するときにもう一度入力します。何日かにわたる作業の「本日の作業終了」では入力は求めません。</Note>
-        <Note>一覧のタスクは、件名・日付・担当・最新の申し送りだけを表示しています。「＋ くわしく」を押すと、内容・申し送りの履歴・期間の設定・添付・編集・削除が開きます。閉じるときは「－ 閉じる」を押します。</Note>
-        <Note>登録したあとで使った商品を追加するときは、個人タスクの「編集」を開き、「使用した商品」で商品と使用数量を選んで保存します。保存すると在庫が減ります。登録できる商品は1つのタスクに1種類です。まちがえたときは「商品を外す」を押して保存すると、在庫が元に戻ります。外したあとに別の商品を選び直すこともできます。カレンダーの詳細の「編集」からも同じ操作ができます。</Note>
-        <Note>個人タスクは、担当者として選ばれた人も終了できます。過去の個人タスクでは、追加の終了確認が出ます。カレンダーの詳細から終了するときも、対象を確認して操作してください。</Note>
-      </Section>
-
-      <Section id="help-period" title="何日かにわたる作業を登録する">
-        <Steps items={['個人タスク・パートナータスクの入力時に、開始日となる日付と「作業期間の終了日」を指定します。登録したあとでも、そのタスクの「期間・繰り返しを設定」から指定・変更できます。','作業した日の終わりに、一覧でそのタスクの緑色の「本日の作業終了」を押します。タスクが開くので、「本日の申し送り」を入力し（任意）、中の「本日の作業終了」を押します。同じ日に重複して登録することはできません。','翌日も同じタスクを開き、作業と申し送りを続けます。追加の申し送りは編集からも残せます。','すべての作業が終わったら、タスクを開いた中にある「期間全体を終了（すべての作業が終わったとき）」を押します。終了日が過ぎたあとは、一覧の緑色のボタンが「期間全体を終了」に変わります。自動では終了しません。']}/>
-        <Note>日報の作成・更新時に「件名、〇月〇日 作業終了、本日の申し送り、担当者（終了：作業終了を押した人）」の順で記載します。本日の作業終了は、日本時間で当日が作業期間内のときに登録できます。</Note>
-        <Note>期間で登録したあとに日程が1日に決まったときは、そのタスクの「日程が確定（期間を解除）」を押し、確定した日を選んで「この日に確定する」を押します。期間が外れて、その日だけのタスクになります。それまでの作業終了の記録と申し送りは残ります。個人タスクは登録者か管理者が操作できます。</Note>
-        <Note>毎週・毎月の作業は「繰り返し」で曜日（複数可）または日にちを選びます。31日など、その日がない月は月末に表示します。各回は「本日の作業終了」で記録します。「繰り返しの終了日」を入れると、その日を過ぎたあとは表示されなくなります。空欄のときは終了日がなく、やめるときに「繰り返しを終了」を押します。</Note>
-      </Section>
-
-      <Section id="help-partner" title="パートナータスクを登録する">
-        <Steps items={['下の「タスク」を押し、上の「パートナータスク」を選んで、「＋ 新しく登録」を選びます。', 'パートナー名と「どこ？で何を？」を入力します。例：「〇〇設備」「1階ロビーでエアコン点検」。', '日付・開始時間を選び、担当する人をすべて選びます。担当者は複数選べます。', '重要・詳しい内容・写真や書類・繰り返し・作業期間・終了予定時間は、必要なときだけ「＋ ほかの項目も入力する」を押して入力します。', '「登録する」を押します。']}/>
-        <Note>時間はすべて15分刻みで選びます。画面のいちばん下の「すべてのパートナータスクの一覧画面に切り替える」を押すと、一覧と編集の画面に切り替わります。入力済みの内容は引き継がれます。</Note>
-        <Note>一覧画面で選ぶパートナー名の一覧は、「設定」の「パートナー名の登録」で追加・変更します（設定を開ける人のみ）。登録の画面では、一覧にない会社名もそのまま入力できます。</Note>
-      </Section>
-
-      <Section id="help-schedule" title="パートナーの日程を変更する">
-        <Steps items={['一覧画面や、登録の画面の「✓ タスクを終了」で対象のタスクを探します。カレンダーの詳細からも変更できます。', 'そのタスクの「＋ くわしく」を押して開き、「日程を変更する」を押します。', '日付・開始時間・終了予定を選び直します。時間は15分刻みです。', '「日程を保存」を押します。取り消すときは「やめる」を押します。']}/>
-        <Note>日程だけを変更し、担当者・申し送り・添付は残ります。終了済みのタスクは、このボタンでは日程変更できません。</Note>
-        <Note>期間が付いたタスクの日付を変えると、期間は解除され、その日のタスクになります（保存の前に画面でお知らせします）。作業終了の記録は残ります。編集から日付を変えたときも同じです。繰り返しのタスクは変わりません。</Note>
-        <p className="leading-relaxed">「未終了」のマークは、予定日時を過ぎたタスクだけに付きます。終了予定があればその時刻、なければ開始時刻が基準です。これからの予定には付きません。</p>
-      </Section>
-
-      <Section id="help-handoff" title="申し送りを確認・追加する">
-        <Steps items={['カレンダーでパートナータスクを押し、詳細を開きます。', '申し送りは古いものが上、新しいものが下です。開いたときは一番下にある最新の内容が表示されます。過去の内容は上へスクロールして読みます。', '追記するときは「編集」を押します。', '履歴のすぐ下にある「今回の申し送り・追記」に、今回伝えたいことを書きます。写真・動画も追加できます。', '「変更を保存」を押します。']}/>
-        <Note>パートナーの一覧画面では、対象タスクの「＋ くわしく」を押して開き、右上の鉛筆マークから編集できます。過去の申し送りを消さず、今回の内容を新しく追加してください。</Note>
-      </Section>
-
-      <Section id="help-history" title="終了履歴を見る">
-        <Steps items={['下の「終了履歴」を押します。', '見たい年月を押して開きます。最初は各月が閉じた状態です。', '日付ごとに終了したタスクを確認します。詳しい内容・申し送り・写真も表示されます。上の名前を押すと担当者で絞り込めます。']}/>
-        <Note>終了履歴は、実際に終了した日ごとに並びます。それぞれのタスクに「○月○日 終了予定」（予定していた日）と終了日時が出ます。カレンダーでも同じ日（終了した日）に表示されます。</Note>
-        <Note>「キーワードで探す」に言葉を入れると、その言葉を含む終了タスクだけが、月を開かなくても表示されます。件名・詳しい内容・申し送り・パートナー名・担当者・使用商品から探します。空白で区切って2つ以上入れると、すべてを含むものだけに絞れます（例：「電球 ロビー」）。ひらがな・カタカナ、全角・半角の違いは気にせず探せます。</Note>
-        <Note>まちがえて終了したタスクは、そのタスクの「未終了に戻す」を押すと、未終了のタスクとして一覧に戻ります。個人タスクは担当者か管理者が戻せます。「本日分終了」の記録と、保存済みの日報は変わりません。</Note>
-        <Note>履歴の「削除」は、タスクや申し送りなどの記録を消す操作です。確認画面をよく読み、残すべき記録を削除しないでください。</Note>
-      </Section>
-
-      <Section id="help-line" title="LINEの個別トークから登録・追記する">
-        <LineAccountLink currentUser={currentUser}/>
-        <Steps items={['上の「LINEと連携する」を押します。初回にGoogleの本人確認が表示された場合は、アプリと同じアカウントを選んでください。コードの発行・コピーは不要です。', 'LINEの画面で許可し、公式アカウント「管理課 タスク受付」を友だち追加します。連携完了後に個別トークを開きます。全員が同じグループに入る必要はありません。', '「タスク」と送り、メンバー／パートナーを選びます。届いたフォーマットをコピーし、件名・日付などを記入して送ります。担当者は連携したアプリの本人です。LINE名が違っても大丈夫です。', '確認画面で「登録」を押すと保存します。「修正」でフォーマットに戻れます。パートナー名が一覧と違う場合は候補から選ぶか、新規名の登録ボタンで確認します。']}/>
-        <Note>個別トークではメンション不要です。日付は「明日」も使えます。パートナーの開始時刻は24時間表記・15分刻みです。登録の選択期限は24時間。個別トークの入力途中の会話をグループには送りません。保存した内容は共有アプリに表示されます。</Note>
-        <h3 className="text-lg font-bold">申し送りを追加する</h3>
-        <Steps items={['個別トークに「追記」と送り、メンバー／パートナーを選びます。対象は10件ずつ表示され、番号だけを送って選べます。「申し送り 217号室」のように検索することもできます。', '文章・画像・動画を送ります。画像だけ・動画だけでも追加できます。文章はそのまま入力するか「内容：」の後に書いてください。', '対象・文章・添付件数を確認し「このタスクに追加」を押します。添付を続けて送ると確認画面が更新されるので、すべて送り終えてから最新の追加ボタンを押してください。取り消す場合は「キャンセル」です。']}/>
-        <Note>1回の追記は画像5枚（各10MB以下）・動画1本（30秒・25MB以内）までです。受信中は確定できません。動画の準備中や受信失敗時は「添付を再試行」、不要な添付は「この添付を除く」を押します。入力期限は30分です。画像・動画の添付は個別トークで使います。従来の連携グループではメンション付きの文章を受け付け、返信は参加者全員に表示されます。</Note>
-      </Section>
-
-      <Section id="help-receipt" title="レシートから仕入れ表用にコピーする">
-        <Steps items={['画面下の「その他」から「レシート取込（テスト中）」を押し、レシートを撮影するか画像を選びます。緑の枠にレシート全体が入っているか確認し、必要なら読み取り範囲を調整して「文字を読み取る」を押します。','文字認識は端末内で行います。ナフコ・コーナンの別行明細をまとめ、商品名だけ日本語優先でもう一度読みます。型番などの誤読は残るため、各明細の「この商品の原本を確認」も使ってください。原本と見比べて商品名・数量・単価・税込金額を修正し、購入者・購入日・部門・科目・備考・計上月を入力します。建デポの税抜明細は、印字された税抜小計・消費税・税込合計を確認し、「印字の消費税を配分して税込に変換」を押します。単一税率で金額が一致する場合だけ変換できます。G列は原本の税抜単価です。値引き・複数税率は手入力してください。','同じ商品を複数購入した場合などは単価を入力します。G列には単価が入ります。レシート合計は画面上の照合に使い、表には出力しません。','税込金額の確認済みにチェックし、「仕入れ表用にコピー」を押します。既存の店別シートで空行のA列を選んで貼り付けます。購入者と日付は最初の明細だけに入ります。']}/>
-        <Note>修正した商品名は「この商品名を端末に記憶」で、そのユーザーのブラウザーだけに保存できます。同じ店・商品コードなら次回からその名前を使います。各商品または記憶の一覧から削除できます。レシート画像・レシート全体の入力は保存しません。既存の仕入れ表や在庫数は自動変更しません。自動コピーができない場合は、表示されたデータを手動コピーするか、TSVファイルで保存できます。</Note>
-      </Section>
-
-      <Section id="help-other" title="シフト・在庫・個人メモ">
-        <div className="space-y-4">
-          <div><h3 className="text-lg font-bold">シフト管理</h3><p className="leading-relaxed mt-1">出勤・休みを確認し、権限のある人が変更します。変更内容は他の人にも表示されます。利用できる人だけメニューが表示されます。「休みの集計を見る」を押すと、有給・休み・冬休み・夏休みの日数を、10月から翌年9月までの月ごとと合計で確認できます。「休み」は、ふつうの休み（公休）と希望休を合わせた日数です。名前を選ぶとその人の月ごとの日数、「全員」を選ぶと全員の合計が出ます。シフトの種類を出勤として数えるか、休みの集計のどの列に数えるかは、「設定」の「シフト名称のカスタマイズ」にある「数え方」で選べます（講習・研修は出勤です）。</p></div>
-          <div><h3 className="text-lg font-bold">在庫管理</h3><p className="leading-relaxed mt-1">画面下の「在庫管理」から「登録」「在庫一覧」「在庫変動履歴」を選びます。在庫一覧ではバーコードや手入力で商品を探し、在庫数を変更できます。未登録商品の登録ボタンではバーコードを引き継ぎます。個人タスクの通常入力で使用商品と数量を選ぶと、登録時に在庫へ反映されます。</p></div>
-          <div><h3 className="text-lg font-bold">自分だけの個人メモ</h3><p className="leading-relaxed mt-1">下の「タスク」を押し、上の「個人メモ」を選びます（「日付・メンバー別の一覧画面」で自分の名前を選んでいるときだけ選べます）。内容か写真を追加して保存します。本人だけに表示され、日報には含まれません。</p></div>
+      <div className="rounded-2xl border border-blue-200 bg-white p-4 space-y-3">
+        <p className="text-base leading-relaxed">知りたい項目の<span className="mx-1 inline-flex align-middle"><Sign open={false}/></span>を押すと、説明が開きます。もう一度押すと閉じます。</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setOpen(allOpen())} className="min-h-12 rounded-xl border border-blue-200 bg-blue-50 px-3 font-bold text-blue-800 active:bg-blue-100">すべて開く</button>
+          <button type="button" onClick={() => setOpen(new Set())} className="min-h-12 rounded-xl border border-gray-200 bg-gray-50 px-3 font-bold text-gray-700 active:bg-gray-100">すべて閉じる</button>
         </div>
-      </Section>
+      </div>
 
-      {isReportOwner && <Section id="help-report" title="管理者用：当日の日報をプレビューする">
-        <Steps items={['「終了履歴」で「日報作成（テスト）」を開きます。この欄は竹添さんのアカウントだけに表示されます。', '対象日を確認します。最初は今日が選ばれています。必要なら天候・塩素投入数・備考を入力します。', '「日報作成・プレビューを表示」を押します。この時点ではDriveに保存されません。', '日報を確認し、保存するときは「Google Driveへ保存」を押します。修正するときは「入力に戻る」を押します。']}/>
-        <Note>日報には、その日に終了した作業の終了時刻（最も近い15分）・件名・担当者の苗字、来館業者のパートナー名・件名・担当者の苗字、当日の出勤者などを記載します。未終了タスクや添付の一覧も確認できます。保存時は最新データを読み直します。</Note>
-        <p className="leading-relaxed">毎日午前0時台（日本時間）に、前日分だけを自動保存します。通常は毎日の承認や手動操作は不要です。日報は月ごとのファイルに日別シートで保存されます。</p>
-      </Section>}
-
-      <Section id="help-support" title="保存できない・操作に迷ったとき">
-        <p className="text-base leading-relaxed">保存中は連続してボタンを押さず、完了を待ってください。エラーが出た場合は、表示された内容を確認してください。</p>
-        <Note>分からないときや画面がおかしいときは、竹添に伝えてください。エラーの文章や画面の写真があると状況を確認しやすくなります。</Note>
-        <p>使い方は、画面上の「使い方」ボタンからいつでも開けます。</p>
-      </Section>
+      <div className="space-y-3">
+        {tree.map(category => {
+          const Icon = ICONS[category.id];
+          const categoryOpen = open.has(category.id);
+          return <section key={category.id} id={category.id} className="scroll-mt-4 rounded-2xl border border-gray-200 bg-white">
+            <h2><button type="button" aria-expanded={categoryOpen} onClick={() => setOpen(current => toggleId(current, category.id))} className="w-full min-h-16 flex items-center gap-3 px-4 py-3 text-left active:bg-blue-50 rounded-2xl">
+              <Sign open={categoryOpen}/>
+              <Icon size={24} className="shrink-0 text-blue-700" aria-hidden="true"/>
+              <span className="flex-1 min-w-0 text-xl font-bold text-blue-900">{category.title}</span>
+              <span className="shrink-0 text-sm text-gray-500">{category.topics.length}項目</span>
+            </button></h2>
+            {categoryOpen && <ul className="ml-3 mr-1 sm:ml-7 sm:mr-2 mb-3 border-l-2 border-blue-200">
+              {category.topics.map(topic => {
+                const topicOpen = open.has(topic.id);
+                const Body = TOPICS[topic.id];
+                return <li key={topic.id} id={topic.id} className="scroll-mt-4">
+                  <h3 className="flex items-center"><span className="shrink-0 w-2 sm:w-4 border-t-2 border-blue-200" aria-hidden="true"/><button type="button" aria-expanded={topicOpen} onClick={() => setOpen(current => toggleId(current, topic.id))} className="flex-1 min-w-0 min-h-14 flex items-center gap-3 px-2 py-2 text-left rounded-xl active:bg-blue-50">
+                    <Sign open={topicOpen}/>
+                    <span className={`flex-1 min-w-0 text-lg font-bold ${topicOpen ? 'text-blue-800' : 'text-gray-800'}`}>{topic.title}</span>
+                  </button></h3>
+                  {topicOpen && Body && <div className="ml-2 sm:ml-4 mb-4 mt-1 space-y-4 rounded-2xl border border-blue-100 bg-white p-2 sm:p-5"><Body go={go} currentUser={currentUser}/></div>}
+                </li>;
+              })}
+            </ul>}
+          </section>;
+        })}
+      </div>
+      <p className="text-center text-sm text-gray-500">使い方は、画面の上の「使い方」ボタンからいつでも開けます。</p>
     </div>
   </div>;
 }
