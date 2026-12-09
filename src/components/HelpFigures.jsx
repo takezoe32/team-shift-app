@@ -27,11 +27,12 @@ export function MenuFigure({ go }) {
     { n: 2, label: 'シフト', text: 'シフトを変更できる人と「閲覧のみ」の人だけに出ます', topic: 'help-shift' },
     { n: 3, label: 'タスク', text: '個人タスク・パートナータスク・個人メモの登録と終了', topic: 'help-daily' },
     { n: 4, label: '在庫管理', text: '押すと「登録」「在庫一覧」「在庫変動履歴」が出ます', topic: 'help-stock-find' },
-    { n: 5, label: 'その他', text: '押すと下の5つが出ます', children: [
+    { n: 5, label: 'その他', text: '押すと下の6つが出ます', children: [
       { label: '終了履歴', topic: 'help-history' },
       { label: '本日の日報（途中経過）', topic: 'help-report-today' },
       { label: 'レシート取込（テスト中）', topic: 'help-receipt' },
       { label: '検針（会社のアカウントの人だけ）', topic: 'help-meter' },
+      { label: '更新一覧', topic: 'help-updates' },
       { label: '設定（管理者・エリアMだけ）', topic: 'help-settings' }
     ] }
   ];

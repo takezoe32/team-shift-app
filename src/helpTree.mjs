@@ -40,6 +40,7 @@ export const HELP_TREE = [
     { id: 'help-report-today', title: '本日の日報（途中経過）' },
     { id: 'help-receipt', title: 'レシート取込' },
     { id: 'help-meter', title: '検針' },
+    { id: 'help-updates', title: '更新一覧を見る' },
     { id: 'help-settings', title: '設定' },
     { id: 'help-report', title: '管理者用：日報を作成する', only: 'reportOwner' }
   ] },

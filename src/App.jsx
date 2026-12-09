@@ -87,6 +87,7 @@ import { establishReportSession, endReportSession } from './dailyReportApi.mjs';
 import { planPartnerTaskAction } from './partnerTaskActions.mjs';
 import DailyReportPanel from './components/DailyReportPanel';
 import TodayReport from './components/TodayReport';
+import UpdateLogView from './components/UpdateLogView';
 import { parseInventoryCode, findModelProducts } from './inventoryQr.mjs';
 import { planCompletedTaskDelete } from './completedTaskDelete.mjs';
 import { planCompletedTaskReopen } from './completedTaskReopen.mjs';
@@ -3642,6 +3643,7 @@ const BottomNav = ({ inventorySection, setInventorySection, activeTab, setActive
     ...(canAccessMeters(currentUser) ? [
     { id:'meter-daily', label:'検針', description:'毎朝の検針値を入力して原本に保存。「毎月検針」にチェックすると、毎月の検針も同じマップで入力', Icon:FileSpreadsheet },
     ] : []),
+    { id:'updates', label:'更新一覧', description:'これまでにアプリで変わったことを確認', Icon:History },
     ...(canManageSettings ? [{ id:'settings', label:'設定', description:'メンバー管理・アプリの設定', Icon:Settings }] : [])
   ];
   const moreActive = secondary.some(item => item.id === activeTab);
@@ -4394,6 +4396,8 @@ export default function App() {
               <MeterReadings key={currentUser.id} currentUser={currentUser}/>
             ) : activeTab === 'report-today' ? (
               <TodayReport source={todayReportSource} onClose={()=>setActiveTab('calendar')}/>
+            ) : activeTab === 'updates' ? (
+              <UpdateLogView/>
             ) : activeTab === 'receipt' ? (
               <ReceiptImport key={currentUser.id} userId={currentUser.id} buyer={currentUser.name} onClose={()=>setActiveTab('calendar')}/>
             ) : activeTab === 'inventory' ? (
