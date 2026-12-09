@@ -18,6 +18,8 @@ export function taskPeriodText(item, today) {
   const withYear = item.periodStartDate.slice(0, 4) !== year || item.periodEndDate.slice(0, 4) !== year;
   return japanese(item.periodStartDate, withYear) + '〜' + japanese(item.periodEndDate, withYear);
 }
+// The rule of a repeating task for the calendar screen: 「毎週 月・木曜日」「毎月15日」. '' when the task does not repeat.
+export const taskRepeatText = item => isRecurringTask(item) ? repeatLabel(item.repeat) : '';
 // True while today's 「本日の作業終了」 is still to be recorded: the card then offers that first, and 「期間全体を終了」／
 // 「繰り返しを終了」 moves inside the opened card (so the whole task is not ended by mistake).
 export const dailyWorkDue = (item, sourceDate, today) => !!item && !item.completed && isPeriodTask(item) && taskOnDay(item, sourceDate, today) && !item.dailyWork?.[today];

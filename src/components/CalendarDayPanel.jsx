@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { calendarDayData, dayText } from '../calendarDay.mjs';
 import { japanTime } from '../japanTime.mjs';
-import { taskPeriodText } from '../taskCard.mjs';
+import { taskPeriodText, taskRepeatText } from '../taskCard.mjs';
 
 export default function CalendarDayPanel({ date, today, teamData, partnerItems, users, shiftTypes, onClose, onDateChange, onTask, onPartner }) {
   const closeRef = useRef(null);
@@ -29,7 +29,7 @@ export default function CalendarDayPanel({ date, today, teamData, partnerItems, 
   const year = date.slice(0, 4);
   const finish = item => <><span className="text-xs font-normal text-gray-500">{dayText(item.plannedDate, year) ? dayText(item.plannedDate, year) + (item.endTime ? ' ' + item.endTime : '') + ' 終了予定' : '終了予定 未設定'}</span><br/><span className="text-xs font-bold text-green-700">{dayText(item.finishedDate, year)} {japanTime(item.completedAt)} 終了</span></>;
   const row = (item, partner) => <button type="button" key={partner ? item.id : item.ownerUid + ':' + item.id} onClick={() => partner ? onPartner(item) : onTask(item)} className={"w-full rounded-xl border bg-white p-3 text-left active:bg-blue-50 " + (item.important === true ? "border-2 border-red-500" : "border-gray-200 hover:border-blue-400")}>
-    <div className="flex items-center justify-between gap-2">{item.finishedDate ? <span className={partner ? 'text-sm font-bold text-purple-700' : ''}>{partner && <>{item.partnerName || 'パートナー未設定'} </>}<ImportantBadge important={item.important}/>{partner && <br/>}{finish(item)}</span> : partner ? <span className="text-sm font-bold text-purple-700">{taskPeriodText(item, today) || date.replaceAll('-', '/')} {item.time || '時刻未設定'} <ImportantBadge important={item.important}/> {item.partnerName || 'パートナー未設定'}</span> : <span className="text-xs text-gray-500">{taskPeriodText(item, today) ? '期間 ' + taskPeriodText(item, today) : '対象日 ' + date.replaceAll('-', '/')} <ImportantBadge important={item.important}/><br/>終了予定 {item.endTime || '未設定'}</span>}{status(item)}</div>
+    <div className="flex items-center justify-between gap-2">{item.finishedDate ? <span className={partner ? 'text-sm font-bold text-purple-700' : ''}>{partner && <>{item.partnerName || 'パートナー未設定'} </>}<ImportantBadge important={item.important}/>{partner && <br/>}{finish(item)}</span> : partner ? <span className="text-sm font-bold text-purple-700">{taskPeriodText(item, today) || taskRepeatText(item) || date.replaceAll('-', '/')} {item.time || '時刻未設定'} <ImportantBadge important={item.important}/> {item.partnerName || 'パートナー未設定'}</span> : <span className="text-xs text-gray-500">{taskPeriodText(item, today) ? '期間 ' + taskPeriodText(item, today) : taskRepeatText(item) || '対象日 ' + date.replaceAll('-', '/')} <ImportantBadge important={item.important}/><br/>終了予定 {item.endTime || '未設定'}</span>}{status(item)}</div>
     <div className="mt-2 break-words whitespace-pre-wrap text-base font-bold text-gray-900">{item.subject || (partner ? item.content : item.text) || '件名なし'}</div>
     <div className="mt-2 text-xs text-gray-600">担当：{names(item.assigneeIds)}</div>
     {item.completed && item.completionNote && <div className="mt-2 break-words rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-xs text-gray-800"><span className="font-bold text-green-800">終了時の状況：</span>{item.completionNote}</div>}

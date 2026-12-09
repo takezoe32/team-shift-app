@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskCardWhen, dailyWorkDue, taskPeriodText } from '../src/taskCard.mjs';
+import { taskCardWhen, dailyWorkDue, taskPeriodText, taskRepeatText } from '../src/taskCard.mjs';
 const today = '2026-11-29';
 test('カードの日付表示：今日・別の日・期間・繰り返し', () => {
   assert.equal(taskCardWhen({ id: 'a' }, today, today), '今日');
@@ -39,4 +39,14 @@ test('カレンダー画面の期間表示：〇月〇日〜〇月〇日', () =>
   assert.equal(taskPeriodText({ id: 'a' }, today), '');
   assert.equal(taskPeriodText({ periodStartDate: '2026-11-01', periodEndDate: '2026-12-31', repeat: { type: 'weekly', weekdays: [1] } }, today), '');
   assert.equal(taskPeriodText(null, today), '');
+});
+test('カレンダー画面の繰り返し表示：毎週〇曜日・毎月〇日', () => {
+  assert.equal(taskRepeatText({ periodStartDate: '2026-11-01', periodEndDate: '', repeat: { type: 'weekly', weekdays: [1] } }), '毎週 月曜日');
+  assert.equal(taskRepeatText({ periodStartDate: '2026-11-01', periodEndDate: '2026-12-31', repeat: { type: 'weekly', weekdays: [4, 1] } }), '毎週 月・木曜日');
+  assert.equal(taskRepeatText({ periodStartDate: '2026-11-01', periodEndDate: '', repeat: { type: 'monthly', day: 15 } }), '毎月15日');
+  // Not a repeat: a single day, a period, a broken rule, nothing.
+  assert.equal(taskRepeatText({ id: 'a' }), '');
+  assert.equal(taskRepeatText({ periodStartDate: '2026-11-10', periodEndDate: '2026-11-30' }), '');
+  assert.equal(taskRepeatText({ periodStartDate: '2026-11-01', repeat: { type: 'weekly', weekdays: [] } }), '');
+  assert.equal(taskRepeatText(null), '');
 });
