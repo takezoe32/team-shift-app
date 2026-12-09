@@ -4,6 +4,7 @@
 // Days before 2026-12-09 were summarised from the change records of that time.
 export const UPDATE_LOG = [
   { date: '2026-12-09', items: [
+    '更新一覧：いちばん下の月が下のメニューに隠れる不具合を修正',
     '「更新一覧」を追加（その他 ▶ 更新一覧）',
     'カレンダー：繰り返しのタスクに「毎週 〇曜日」「毎月〇日」と表示',
     'カレンダー：期間のあるタスクに「〇月〇日〜〇月〇日」と表示',

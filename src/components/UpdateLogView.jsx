@@ -6,7 +6,8 @@ export default function UpdateLogView() {
   const months = updateMonths();
   const [open, setOpen] = useState(() => new Set(months.slice(0, 1).map(month => month.month)));
   const toggle = month => setOpen(current => { const next = new Set(current); if (next.has(month)) next.delete(month); else next.add(month); return next; });
-  return <div className="max-w-3xl mx-auto space-y-3">
+  // pb-24: the fixed bottom menu covers the end of the screen, so the last month must be able to scroll above it.
+  return <main className="flex-1 overflow-y-auto bg-slate-100 px-2 py-3 pb-24 sm:px-4"><div className="max-w-3xl mx-auto space-y-3">
     <header className="rounded-2xl bg-white border border-gray-200 p-4">
       <h2 className="flex items-center gap-2 text-xl font-black text-gray-900"><History size={22} aria-hidden="true"/>更新一覧</h2>
       <p className="mt-1 text-sm leading-relaxed text-gray-700">これまでにアプリで変わったことの一覧です。新しいものが上です。月の名前を押すと、開いたり閉じたりします。</p>
@@ -27,5 +28,5 @@ export default function UpdateLogView() {
         </div>}
       </section>;
     })}
-  </div>;
+  </div></main>;
 }
