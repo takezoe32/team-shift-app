@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskCardWhen, dailyWorkDue } from '../src/taskCard.mjs';
+import { taskCardWhen, dailyWorkDue, taskPeriodText } from '../src/taskCard.mjs';
 const today = '2026-11-29';
 test('カードの日付表示：今日・別の日・期間・繰り返し', () => {
   assert.equal(taskCardWhen({ id: 'a' }, today, today), '今日');
@@ -28,4 +28,15 @@ test('「本日の作業終了」を先に出すか：期間・繰り返しの�
   // A single-day task has no daily record.
   assert.equal(dailyWorkDue({ id: 'a' }, today, today), false);
   assert.equal(dailyWorkDue(null, today, today), false);
+});
+test('カレンダー画面の期間表示：〇月〇日〜〇月〇日', () => {
+  assert.equal(taskPeriodText({ periodStartDate: '2026-11-10', periodEndDate: '2026-11-30' }, today), '11月10日〜11月30日');
+  assert.equal(taskPeriodText({ periodStartDate: '2026-12-01', periodEndDate: '2026-12-17' }, '2026-12-09'), '12月1日〜12月17日');
+  // A period that touches another year shows the year on both days.
+  assert.equal(taskPeriodText({ periodStartDate: '2026-12-28', periodEndDate: '2027-01-05' }, today), '2026年12月28日〜2027年1月5日');
+  assert.equal(taskPeriodText({ periodStartDate: '2025-03-01', periodEndDate: '2025-03-04' }, today), '2025年3月1日〜2025年3月4日');
+  // No period: a single-day task, a repeat (it has no last day to show as a span), nothing.
+  assert.equal(taskPeriodText({ id: 'a' }, today), '');
+  assert.equal(taskPeriodText({ periodStartDate: '2026-11-01', periodEndDate: '2026-12-31', repeat: { type: 'weekly', weekdays: [1] } }, today), '');
+  assert.equal(taskPeriodText(null, today), '');
 });
