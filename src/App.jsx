@@ -1,6 +1,9 @@
 import { reportAppIncident } from './appIncident.mjs';
 import { memberFetch, useMemberSession } from './memberFetch';
 import { isHarmlessWindowError } from './windowError.mjs';
+import { stateSizes } from './stateSize.mjs';
+import { needsDebugLogTrim, trimDebugLogs, compactDebugLog } from './debugLogTrim.mjs';
+import StateSizePanel, { CapacityNotice } from './components/StateSizePanel';
 import InventoryAccessQr from './components/InventoryAccessQr';
 import CalendarPeriodBars, { CalendarPeriodSpace } from './components/CalendarPeriodBars';
 import { calendarPeriods } from './calendarPeriods.mjs';
@@ -163,12 +166,12 @@ const writeDebugLog = async ({ level = 'INFO', event, user = null, details = {} 
   try {
     const safeDetails = details && typeof details === 'object' ? details : { value: String(details ?? '') };
     await updateDoc(doc(db, 'app_data', 'shared_state'), {
-      debugLogs: arrayUnion({
+      debugLogs: arrayUnion(compactDebugLog({
         id: 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
         timestamp: new Date().toISOString(), level, event: String(event || 'unknown'),
         userId: user?.id || '', userEmail: user?.email || '', userName: user?.name || '',
         page: window.location.pathname, userAgent: navigator.userAgent, details: safeDetails
-      })
+      }))
     });
   } catch (error) { console.error('Debug log write failed:', error); }
 };
@@ -1844,7 +1847,7 @@ form={<>{taskFields}<RequiredSummary missing={taskMissing}/><TaskSaveProgress pr
 };
 
 
-const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, currentUserUid, roleNames, updateRoleNames, roles, updateRoles, deleteUserCompletely, sortedUsers, userOrder, updateUserOrder, debugLogs, lineLinkedMembers, partnerNames, addPartnerName, updatePartnerName, deletePartnerName }) => {
+const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, currentUserUid, roleNames, updateRoleNames, roles, updateRoles, deleteUserCompletely, sortedUsers, userOrder, updateUserOrder, debugLogs, stateSize, lineLinkedMembers, partnerNames, addPartnerName, updatePartnerName, deletePartnerName }) => {
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserRole, setNewUserRole] = useState((roles.staff ? 'staff' : Object.keys(roles).find(key => key !== 'viewer')) || 'viewer');
@@ -2379,11 +2382,13 @@ const SettingsView = ({ shiftTypes, updateShiftTypes, users, updateUsers, curren
         </div>
       </div>
 
+      <StateSizePanel size={stateSize}/>
+
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 mb-6">
         <div className="flex items-center justify-between border-b pb-2 mb-3">
           <div>
             <h3 className="font-bold text-gray-700 text-sm">調査ログ</h3>
-            <p className="text-[10px] text-gray-400 mt-0.5">白画面・保存失敗などの調査用。最新50件を表示します。</p>
+            <p className="text-[10px] text-gray-400 mt-0.5">白画面・保存失敗などの調査用。最新50件を表示します。新しい100件だけを残し、古いものは自動で整理します。</p>
           </div>
           <span className="text-[10px] text-gray-400">{(debugLogs || []).length}件</span>
         </div>
@@ -3750,6 +3755,9 @@ export default function App() {
   const [inventoryMovements, setInventoryMovements] = useState([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [debugLogs, setDebugLogs] = useState([]);
+  // How full the shared document is (stateSize.mjs); null until it has been read.
+  const [stateSize, setStateSize] = useState(null);
+  const debugLogTrimStartedRef = useRef(false);
   const [shiftLogs, setShiftLogs] = useState({});
   const [shiftDayPlans, setShiftDayPlans] = useState({});
   const currentUserRef = useRef(null);
@@ -3902,6 +3910,16 @@ export default function App() {
           updateDoc(doc(db, 'app_data', 'shared_state'), { inventoryItems: currentInventoryItems }).catch(error => console.error('在庫商品情報の正規化に失敗しました:', error));
         }
         let currentDebugLogs = Array.isArray(data.debugLogs) ? data.debugLogs : [];
+        setStateSize(stateSizes(data));
+        // 調査ログ was never removed and filled the shared document (2026-12-13: nobody could save). Once per visit, anyone
+        // who may write cuts it back to the newest entries; the transaction re-reads it, so nothing newer is lost.
+        if (needsDebugLogTrim(currentDebugLogs) && !debugLogTrimStartedRef.current && !isReadOnlyUser(writeIdentity.user, writeIdentity.roles)) {
+          debugLogTrimStartedRef.current = true;
+          runTransaction(db, async transaction => {
+            const fresh = (await transaction.get(docRef)).data()?.debugLogs;
+            if (needsDebugLogTrim(fresh)) transaction.update(docRef, { debugLogs: trimDebugLogs(fresh) });
+          }).catch(error => console.error('調査ログの整理に失敗しました:', error));
+        }
         let currentShiftLogs = (data.shiftLogs && typeof data.shiftLogs === 'object') ? data.shiftLogs : {};
 
         // 設定画面から直前に変更したユーザー情報を優先する。
@@ -4336,6 +4354,7 @@ export default function App() {
             </div>}
 
 
+            <CapacityNotice size={stateSize} canManage={(roles[currentUser.role]?.level || 10) >= 30}/>
             {activeTab === 'help' ? (
               <HelpView currentUser={currentUser}/>
             ) : isReadOnlyUser(currentUser, roles) && !['calendar', 'team-shift'].includes(activeTab) ? (
@@ -4909,6 +4928,7 @@ export default function App() {
                 lineLinkedMembers={lineLinkedMembers}
                 currentUserUid={currentUser.id} 
                 debugLogs={debugLogs}
+                stateSize={stateSize}
                 roleNames={roleNames} 
                 roles={roles} 
                 deleteUserCompletely={deleteUserCompletely}

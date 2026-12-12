@@ -3,6 +3,11 @@
 // change, starting with the screen it is about, in the words the screens use. Small fixes nobody would notice are left out.
 // Days before 2026-12-09 were summarised from the change records of that time.
 export const UPDATE_LOG = [
+  { date: '2026-12-13', items: [
+    'タスクなどを保存できない不具合を修正（保存場所がいっぱいになっていた）',
+    '設定：「データの容量」を追加（保存場所の使用量と内訳）',
+    '保存場所が残り少なくなると、画面の上に注意を表示'
+  ] },
   { date: '2026-12-09', items: [
     '更新一覧：いちばん下の月が下のメニューに隠れる不具合を修正',
     '「更新一覧」を追加（その他 ▶ 更新一覧）',
