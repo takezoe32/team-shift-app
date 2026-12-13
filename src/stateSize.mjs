@@ -28,7 +28,7 @@ export function valueBytes(value) {
 }
 const LABELS = {
   'teamData.tasks': '個人タスク', 'teamData.shifts': 'シフト', partnerItems: 'パートナータスク', inventoryItems: '在庫の商品',
-  inventoryMovements: '在庫変動履歴', debugLogs: '調査ログ', shiftLogs: 'シフト変更の記録', users: 'メンバー', shiftDayPlans: '全体の予定',
+  inventoryMovements: '在庫変動履歴', debugLogs: '調査ログ', shiftLogs: 'シフト変更ログ', users: 'メンバー', shiftDayPlans: '全体の予定',
   calendarNote: '連絡メモ', meterSaves: '検針の保存完了の記録', partnerNames: 'パートナー名', shiftTypes: 'シフトの種類',
   roles: '権限', roleNames: '権限の名前', userOrder: 'メンバーの並び順', lineLinkedMembers: 'LINE連携の記録'
 };

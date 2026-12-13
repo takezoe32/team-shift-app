@@ -30,6 +30,6 @@ export default function StateSizePanel({ size }) {
       <div className="flex items-center justify-between gap-2"><span className="min-w-0 truncate font-bold">{part.label}</span><span className="shrink-0 text-gray-600">{sizeText(part.bytes)}（{Math.round(part.bytes / size.limit * 1000) / 10}%）</span></div>
       <div className="mt-0.5 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-blue-500" style={{ width: Math.min(100, part.bytes / size.limit * 100) + '%' }}/></div>
     </li>)}</ul>
-    <p className="mt-2 text-[10px] text-gray-400">1 KB 未満のものは省いています。数字は目安です。調査ログは新しい100件だけを残し、古いものは自動で整理します。</p>
+    <p className="mt-2 text-[10px] text-gray-400">1 KB 未満のものは省いています。数字は目安です。調査ログは新しい100件、シフト変更ログは月ごとに新しい30件（2か月前の月まで）だけを残し、古いものは自動で整理します。</p>
   </div>;
 }

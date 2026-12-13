@@ -3,6 +3,7 @@ import { memberFetch, useMemberSession } from './memberFetch';
 import { isHarmlessWindowError } from './windowError.mjs';
 import { stateSizes } from './stateSize.mjs';
 import { needsDebugLogTrim, trimDebugLogs, compactDebugLog } from './debugLogTrim.mjs';
+import { needsShiftLogTrim, trimShiftLogs, SHIFT_LOG_KEEP } from './shiftLogTrim.mjs';
 import StateSizePanel, { CapacityNotice } from './components/StateSizePanel';
 import InventoryAccessQr from './components/InventoryAccessQr';
 import CalendarPeriodBars, { CalendarPeriodSpace } from './components/CalendarPeriodBars';
@@ -1014,6 +1015,7 @@ const TeamShiftView = ({ currentDate, changeMonth, teamData, shiftTypes, updateU
           <h3 className="text-sm font-bold text-gray-700">シフト変更ログ（{month + 1}月分）</h3>
           <span className="text-[10px] text-gray-400">{monthLogs.length}件</span>
         </div>
+        <p className="mb-1 text-[10px] text-gray-400">月ごとに新しい{SHIFT_LOG_KEEP}件を残します。2か月より前の月の分は、自動で整理されます。</p>
         {monthLogs.length === 0 ? (
           <p className="text-[10px] text-gray-400 py-2">この月のシフト変更ログはありません。</p>
         ) : (
@@ -3757,7 +3759,7 @@ export default function App() {
   const [debugLogs, setDebugLogs] = useState([]);
   // How full the shared document is (stateSize.mjs); null until it has been read.
   const [stateSize, setStateSize] = useState(null);
-  const debugLogTrimStartedRef = useRef(false);
+  const logTrimStartedRef = useRef(false);
   const [shiftLogs, setShiftLogs] = useState({});
   const [shiftDayPlans, setShiftDayPlans] = useState({});
   const currentUserRef = useRef(null);
@@ -3911,14 +3913,19 @@ export default function App() {
         }
         let currentDebugLogs = Array.isArray(data.debugLogs) ? data.debugLogs : [];
         setStateSize(stateSizes(data));
-        // 調査ログ was never removed and filled the shared document (2026-12-13: nobody could save). Once per visit, anyone
-        // who may write cuts it back to the newest entries; the transaction re-reads it, so nothing newer is lost.
-        if (needsDebugLogTrim(currentDebugLogs) && !debugLogTrimStartedRef.current && !isReadOnlyUser(writeIdentity.user, writeIdentity.roles)) {
-          debugLogTrimStartedRef.current = true;
+        // 調査ログ was never removed and filled the shared document (2026-12-13: nobody could save); シフト変更ログ was the
+        // next largest record that only grew. Once per visit, anyone who may write cuts both back to their newest
+        // entries; the transaction re-reads them, so nothing newer is lost.
+        if ((needsDebugLogTrim(currentDebugLogs) || needsShiftLogTrim(data.shiftLogs, japanToday())) && !logTrimStartedRef.current && !isReadOnlyUser(writeIdentity.user, writeIdentity.roles)) {
+          logTrimStartedRef.current = true;
           runTransaction(db, async transaction => {
-            const fresh = (await transaction.get(docRef)).data()?.debugLogs;
-            if (needsDebugLogTrim(fresh)) transaction.update(docRef, { debugLogs: trimDebugLogs(fresh) });
-          }).catch(error => console.error('調査ログの整理に失敗しました:', error));
+            const fresh = (await transaction.get(docRef)).data() || {};
+            const today = japanToday();
+            const updates = {};
+            if (needsDebugLogTrim(fresh.debugLogs)) updates.debugLogs = trimDebugLogs(fresh.debugLogs);
+            if (needsShiftLogTrim(fresh.shiftLogs, today)) updates.shiftLogs = trimShiftLogs(fresh.shiftLogs, today);
+            if (Object.keys(updates).length) transaction.update(docRef, updates);
+          }).catch(error => console.error('記録の整理に失敗しました:', error));
         }
         let currentShiftLogs = (data.shiftLogs && typeof data.shiftLogs === 'object') ? data.shiftLogs : {};
 
