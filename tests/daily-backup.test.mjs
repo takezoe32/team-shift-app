@@ -81,7 +81,7 @@ test('storage outage alert fallback is limited to scheduled jobs, arbitrary inci
 const res=()=>({setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;},end(){return this;}});
 test('scheduled backup and report are independent and each failure notifies the administrator',async()=>{
  for(const [backupFails,reportFails] of [[true,false],[false,true],[true,true]]){
-  const seen=[],handler=createCronHandler({env:{CRON_SECRET:'secret',VERCEL_ENV:'production'},configure:()=>({ready:true}),makeStore:()=>({}),makeClient:()=>({}),backup:async()=>{seen.push('backup');if(backupFails)throw Error();return {id:'today'};},run:async()=>{seen.push('report');if(reportFails)throw Error();return {};},notify:async({code})=>{seen.push(code);return {sent:true};},log:()=>{},now});
+  const seen=[],handler=createCronHandler({env:{CRON_SECRET:'secret',VERCEL_ENV:'production'},configure:()=>({ready:true}),makeStore:()=>({}),makeClient:()=>({}),backup:async()=>{seen.push('backup');if(backupFails)throw Error();return {id:'today'};},run:async()=>{seen.push('report');if(reportFails)throw Error();return {};},notify:async({code})=>{seen.push(code);return {sent:true};},log:()=>{},now,recordsCopy:async()=>({created:[]})});
   const r=res();await handler({method:'GET',headers:{authorization:'Bearer secret'}},r);assert.ok(seen.includes('backup')&&seen.includes('report'));assert.equal(seen.includes('backup_failed'),backupFails);assert.equal(seen.includes('report_failed'),reportFails);assert.notEqual(r.code,200);
  }
 });

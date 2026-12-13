@@ -4,7 +4,7 @@ import { fieldsOf, makeBackupStore } from './daily-backup.js';
 import { decodeFields, fault } from './report-auth.js';
 import { tokyoDate } from '../../src/dailyReport.mjs';
 export const ALERT_TO='mitsutake.takezoe@plandosee.co.jp', ALERT_FROM=ALERT_TO;
-const names={backup_failed:'毎日のバックアップに失敗しました',report_failed:'日報の自動保存に失敗しました',data_read_failed:'アプリの保存データを読み込めませんでした',app_error:'アプリで処理エラーを検知しました',test:'通知メールの送信テスト',year_files_failed:'来年の検針・勤務表ファイルの自動作成に失敗しました',year_files_created:'来年の検針・勤務表ファイルを作成しました'};
+const names={backup_failed:'毎日のバックアップに失敗しました',report_failed:'日報の自動保存に失敗しました',data_read_failed:'アプリの保存データを読み込めませんでした',app_error:'アプリで処理エラーを検知しました',test:'通知メールの送信テスト',year_files_failed:'来年の検針・勤務表ファイルの自動作成に失敗しました',year_files_created:'来年の検針・勤務表ファイルを作成しました',records_copy_failed:'タスクと在庫変動履歴の写しをGoogleドライブへ保存できませんでした',records_copy_created:'タスクと在庫変動履歴の写しをGoogleドライブに作成しました'};
 const prefix='projects/team-shift-app/databases/(default)/documents/';
 const fallback=new Map();
 export const mailReady=env=>!!env.ALERT_SMTP_PASSWORD;

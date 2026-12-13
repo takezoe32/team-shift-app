@@ -125,7 +125,7 @@ test('前年ファイルの種類の確認：Driveが返す小文字の種類名
 
 test('夜間処理：12月は来年のファイル作成を実行し、作成・注意・失敗を管理者に知らせる（日報・バックアップの結果は変えない）', async () => {
  const env={CRON_SECRET:'s',VERCEL_ENV:'production'},alerts=[],seen=[];
- const make=(yearFiles)=>createCronHandler({env,configure:()=>({ready:true}),now:()=>Date.parse('2026-11-30T15:05:00Z'),log:()=>{},backup:async()=>({id:'b'}),run:async()=>({skipped:true}),notify:async a=>{alerts.push([a.code,a.detail]);return {sent:true};},makeStore:()=>({}),makeClient:()=>({}),yearFiles});
+ const make=(yearFiles)=>createCronHandler({env,configure:()=>({ready:true}),now:()=>Date.parse('2026-11-30T15:05:00Z'),log:()=>{},backup:async()=>({id:'b'}),run:async()=>({skipped:true}),notify:async a=>{alerts.push([a.code,a.detail]);return {sent:true};},makeStore:()=>({}),makeClient:()=>({}),yearFiles,recordsCopy:async()=>({created:[]})});
  const res=()=>({setHeader(){},status(c){this.code=c;return this;},json(b){this.body=b;return this;}});
  let r=res();await make(async a=>{seen.push(a.day);return {year:2027,created:['積算メーター2027年（毎朝検針）.xlsx'],warnings:['2月は手で直す']};})({method:'GET',headers:{authorization:'Bearer s'}},r);
  assert.equal(r.code,200);assert.deepEqual(seen,['2026-12-01']);assert.equal(alerts[0][0],'year_files_created');assert.match(alerts[0][1],/作成：積算メーター2027年/);assert.match(alerts[0][1],/確認：2月は手で直す/);

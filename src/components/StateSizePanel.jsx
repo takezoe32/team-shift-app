@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import { capacityLevel, sizeText } from '../stateSize.mjs';
+import { REPORT_FOLDER_ID } from '../dailyReport.mjs';
 // size: the result of stateSizes (null until the data has been read).
 // The line above every screen: when the shared data is full everyone is told why saving fails; when it is getting full
 // only the people who can open 設定 are told (canManage).
@@ -31,5 +32,6 @@ export default function StateSizePanel({ size }) {
       <div className="mt-0.5 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-blue-500" style={{ width: Math.min(100, part.bytes / size.limit * 100) + '%' }}/></div>
     </li>)}</ul>
     <p className="mt-2 text-[10px] text-gray-400">1 KB 未満のものは省いています。数字は目安です。調査ログは新しい100件、シフト変更ログは月ごとに新しい30件（2か月前の月まで）だけを残し、古いものは自動で整理します。</p>
+    <p className="mt-2 text-[11px] text-gray-600">個人タスク・パートナータスク・在庫変動履歴は、毎晩0時すぎにGoogleドライブにも写しを保存しています（月ごとに1ファイル。個人メモは入りません）。場所は、<a href={`https://drive.google.com/drive/folders/${REPORT_FOLDER_ID}`} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">日報の保存先</a>の中の「アプリのデータの写し」フォルダです。</p>
   </div>;
 }

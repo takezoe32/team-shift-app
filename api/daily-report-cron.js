@@ -7,12 +7,13 @@ import { runDailyReport } from './_lib/save-daily-report.js';
 import { tokyoDate } from '../src/dailyReport.mjs';
 import { runYearFiles } from './_lib/year-files.js';
 import { makeLineStore } from './_lib/line-store.js';
+import { runRecordsCopy } from './_lib/records-copy.js';
 
 export function previousTokyoDate(now) {
   return tokyoDate(Number(now) - 86400000);
 }
 
-export function createCronHandler({ env = globalThis.process.env, configure = configuration, makeClient = oauth, makeStore = privateStore, run = runDailyReport, backup = runDailyBackup, notify = sendAdminAlert, now = Date.now, log = console.info, yearFiles = runYearFiles, makeLocks = makeLineStore } = {}) {
+export function createCronHandler({ env = globalThis.process.env, configure = configuration, makeClient = oauth, makeStore = privateStore, run = runDailyReport, backup = runDailyBackup, notify = sendAdminAlert, now = Date.now, log = console.info, yearFiles = runYearFiles, makeLocks = makeLineStore, recordsCopy = runRecordsCopy } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).json({ error: 'GETのみ対応しています。' }); }
@@ -65,6 +66,18 @@ export function createCronHandler({ env = globalThis.process.env, configure = co
       outcome.yearFiles={ok:false};
       log(JSON.stringify({event:'year-files',status:'failed',message:String(error.message||'').slice(0,200)}));
       await reportFailure('year_files_failed',String(error.message||''));
+    }
+    // A copy of the tasks and stock movements people can read, in Google Drive: the month's spreadsheet is written
+    // again every night (nothing is removed from the app). A mail goes out when a folder or a new month's file is made.
+    try {
+      const result=await recordsCopy({config,env,now,date,makeStore,makeClient,makeLocks});
+      outcome.recordsCopy={ok:true,month:result.month||'',created:result.created||[],counts:result.counts||{}};
+      log(JSON.stringify({event:'records-copy',...outcome.recordsCopy}));
+      if(outcome.recordsCopy.created.length)await reportFailure('records_copy_created',[...outcome.recordsCopy.created.map(n=>'作成：'+n),result.url?'開く：'+result.url:'',result.folder?'フォルダ：https://drive.google.com/drive/folders/'+result.folder:''].filter(Boolean).join('\n'));
+    } catch(error) {
+      outcome.recordsCopy={ok:false};
+      log(JSON.stringify({event:'records-copy',status:'failed',message:String(error.message||'').slice(0,200)}));
+      await reportFailure('records_copy_failed',String(error.message||''));
     }
     if(!outcome.backup.ok||!outcome.report.ok)return res.status(reportStatus===200?503:reportStatus).json({date,...outcome,error:'自動処理の一部に失敗しました。実行ログと連携状態を確認してください。'});
     return res.status(200).json({ok:true,date,skipped:outcome.report.skipped,...outcome});
