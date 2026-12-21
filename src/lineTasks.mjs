@@ -82,7 +82,7 @@ export function lineTaskChanges(state, pending, draft, kind, now) {
   if (reasons.length) throw new Error('確認が必要です：' + reasons.join('・'));
   const common = { id: pending.id, subject: draft.subject.trim(), important: draft.important === true, completed: false, completedAt: null, createdAt: new Date(now).toISOString(), endTime: '', images: [], updates: [], source: 'line' };
   if (kind === 'member') {
-    const task = { ...common, text: draft.text, ownerUid: pending.ownerUid, assigneeIds: draft.assigneeIds, visibility: 'public' };
+    const task = { ...common, text: draft.text, ownerUid: pending.ownerUid, createdByUid: pending.ownerUid, createdByName: owner.name || '', assigneeIds: draft.assigneeIds, visibility: 'public' };
     const tasks = state.teamData?.tasks || {};
     const list = tasks[draft.date]?.[pending.ownerUid] || [];
     if (list.some(item => item.id === pending.id)) return {};

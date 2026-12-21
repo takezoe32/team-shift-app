@@ -3,6 +3,11 @@
 // change, starting with the screen it is about, in the words the screens use. Small fixes nobody would notice are left out.
 // Days before 2026-12-09 were summarised from the change records of that time.
 export const UPDATE_LOG = [
+  { date: '2026-12-21', items: [
+    'タスク：どのタスクにも「作成：○○」と、作成した人を表示',
+    'カレンダー：自分が作成したタスクが未終了のままのとき、上に赤い帯で件数を表示',
+    '個人タスク：過去の未終了タスクに、自分が作成して担当が別の人のタスクも表示'
+  ] },
   { date: '2026-12-13', items: [
     'タスクなどを保存できない不具合を修正（保存場所がいっぱいになっていた）',
     '設定：「データの容量」を追加（保存場所の使用量と内訳）',

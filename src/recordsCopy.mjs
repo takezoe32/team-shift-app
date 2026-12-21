@@ -5,6 +5,7 @@
 import { taskRepeatText } from './taskCard.mjs';
 import { partnerAssigneeIds } from './partnerAssignees.mjs';
 import { getTaskImages } from './taskImages.mjs';
+import { taskCreatorName } from './taskCreator.mjs';
 
 // A cell of a Google spreadsheet holds at most 50,000 characters.
 export const COPY_CELL_LIMIT = 40000;
@@ -59,19 +60,19 @@ function memberRows(source, users) {
     if (!task || task.visibility === 'private') continue;
     const c = common(task, users), ids = Array.isArray(task.assigneeIds) && task.assigneeIds.length ? task.assigneeIds : [ownerUid];
     rows.push({ sort: date + ' ' + String(task.createdAt || ''), cells: [date, text([...new Set(ids)].map(id => c.name(id, id)).join('・')), c.subject, c.body, c.state, c.completedAt, c.completedBy, c.completionNote, c.period, c.repeat,
-      task.important ? '重要' : '', text(task.endTime || ''), text(task.productName || ''), task.productName ? number(task.inventoryQuantity || 1) : '', c.updates, c.dailyWork, c.files, c.createdAt, text(task.id || ''),
+      task.important ? '重要' : '', text(task.endTime || ''), text(task.productName || ''), task.productName ? number(task.inventoryQuantity || 1) : '', c.updates, c.dailyWork, c.files, text(taskCreatorName(task, users, ownerUid)), c.createdAt, text(task.id || ''),
       ...raw({ date, ownerUid, ...task })] });
   }
-  return [['日付', '担当者', '件名', '内容', '状態', '終了日時', '終了した人', '終了時の状況', '期間', '繰り返し', '重要', '時刻', '使用した商品', '数量', '追記', '作業終了の記録', '写真・ファイルの数', '登録日時', 'ID', RAW_HEADER], ...newestFirst(rows)];
+  return [['日付', '担当者', '件名', '内容', '状態', '終了日時', '終了した人', '終了時の状況', '期間', '繰り返し', '重要', '時刻', '使用した商品', '数量', '追記', '作業終了の記録', '写真・ファイルの数', '作成者', '登録日時', 'ID', RAW_HEADER], ...newestFirst(rows)];
 }
 
 function partnerRows(source, users) {
   const rows = (Array.isArray(source.partnerItems) ? source.partnerItems : []).filter(Boolean).map(task => {
     const c = common(task, users);
     return { sort: String(task.date || '') + ' ' + String(task.createdAt || ''), cells: [text(task.date || ''), text(task.endTime || ''), text(task.partnerName || ''), text(partnerAssigneeIds(task).map(id => c.name(id, id)).join('・')), c.subject, c.body, c.state, c.completedAt, c.completedBy, c.completionNote,
-      c.period, c.repeat, c.updates, c.dailyWork, c.files, c.createdAt, text(task.id || ''), ...raw(task)] };
+      c.period, c.repeat, c.updates, c.dailyWork, c.files, text(taskCreatorName(task, users)), c.createdAt, text(task.id || ''), ...raw(task)] };
   });
-  return [['日付', '時刻', 'パートナー', '担当者', '件名', '内容', '状態', '終了日時', '終了した人', '終了時の状況', '期間', '繰り返し', '追記', '作業終了の記録', '写真・ファイルの数', '登録日時', 'ID', RAW_HEADER], ...newestFirst(rows)];
+  return [['日付', '時刻', 'パートナー', '担当者', '件名', '内容', '状態', '終了日時', '終了した人', '終了時の状況', '期間', '繰り返し', '追記', '作業終了の記録', '写真・ファイルの数', '作成者', '登録日時', 'ID', RAW_HEADER], ...newestFirst(rows)];
 }
 
 function stockRows(source, users) {

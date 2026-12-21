@@ -7,7 +7,7 @@ const source = {
   users,
   teamData: { tasks: {
     '2026-12-01': { u1: [
-      { id: 't1', subject: '電球交換', text: '3階の廊下', completed: true, completedAt: '2026-12-02T01:00:00.000Z', completedByUid: 'u2', completionNote: '交換済み', assigneeIds: ['u1', 'u2'], visibility: 'public', important: true, createdAt: '2026-11-30T23:00:00.000Z', productName: 'LED電球', inventoryQuantity: 2, updates: [{ text: '3階の廊下', kind: 'initial', createdAt: '2026-11-30T23:00:00.000Z', authorName: '山田 太郎' }, { text: '部品待ち', createdAt: '2026-12-01T03:00:00.000Z', authorName: '佐藤 花子' }] },
+      { id: 't1', subject: '電球交換', text: '3階の廊下', completed: true, completedAt: '2026-12-02T01:00:00.000Z', completedByUid: 'u2', completionNote: '交換済み', assigneeIds: ['u1', 'u2'], visibility: 'public', important: true, createdAt: '2026-11-30T23:00:00.000Z', productName: 'LED電球', inventoryQuantity: 2, updates: [{ text: '3階の廊下', kind: 'initial', createdAt: '2026-11-30T23:00:00.000Z', authorUid: 'u1', authorName: '山田 太郎' }, { text: '部品待ち', createdAt: '2026-12-01T03:00:00.000Z', authorName: '佐藤 花子' }] },
       { id: 'memo', text: '自分だけのメモ', visibility: 'private', createdAt: '2026-12-01T00:00:00.000Z' }
     ] },
     '2026-12-10': { u2: [
@@ -17,7 +17,7 @@ const source = {
   } },
   partnerItems: [
     { id: 'p1', partnerName: '○○設備', subject: '空調点検', text: '年次点検', date: '2026-12-05', endTime: '13:00', assigneeUid: 'u1', completed: true, completedAt: '2026-12-05T05:00:00.000Z', completedByName: '山田 太郎', completionNote: '異常なし' },
-    { id: 'p2', partnerName: '△△電気', subject: '見積', date: '2026-12-08', assigneeIds: ['u1', 'u2'], completed: false }
+    { id: 'p2', partnerName: '△△電気', subject: '見積', date: '2026-12-08', assigneeIds: ['u1', 'u2'], completed: false, createdByUid: 'u2', createdByName: '佐藤 花子' }
   ],
   inventoryMovements: [
     { id: 'm1', timestamp: '2026-12-01T00:00:00.000Z', typeLabel: '入庫', productName: 'LED電球', delta: 10, stockBefore: 0, stockAfter: 10, reason: '在庫管理画面から入出庫', actorName: '山田 太郎' },
@@ -57,6 +57,8 @@ test('member tasks: newest day first, names instead of ids, and nobody\'s 個人
   // The first entry of 追記 repeats the task's own text, so only what was added later is listed.
   assert.equal(cell(tasks, row, '追記'), '2026/12/01 12:00:00 佐藤 花子：部品待ち');
   assert.equal(cell(tasks, row, '登録日時'), '2026/12/01 08:00:00');
+  // Who made it: here the author of the task's first entry; nothing when no record tells.
+  assert.equal(cell(tasks, row, '作成者'), '山田 太郎'); assert.equal(cell(tasks, 1, '作成者'), '');
   assert.equal(cell(tasks, 1, '状態'), '未終了');
   assert.equal(cell(tasks, 1, '期間'), '2026-12-10〜2026-12-20');
   assert.equal(cell(tasks, 1, '作業終了の記録'), '2026-12-11 佐藤 花子：半分終了');
@@ -72,6 +74,7 @@ test('partner tasks and stock movements are listed newest first with their own c
   assert.equal(cell(partner, 2, '日付'), '2026-12-05'); assert.equal(cell(partner, 2, '時刻'), '13:00');
   assert.equal(cell(partner, 2, '件名'), '空調点検'); assert.equal(cell(partner, 2, '状態'), '終了');
   assert.equal(cell(partner, 2, '終了した人'), '山田 太郎'); assert.equal(cell(partner, 2, '終了時の状況'), '異常なし');
+  assert.equal(cell(partner, 1, '作成者'), '佐藤 花子'); assert.equal(cell(partner, 2, '作成者'), '');
   assert.deepEqual(stock.rows.slice(1).map(r => r[column(stock, '増減')]), [-2, 10]);
   assert.equal(cell(stock, 1, '日時'), '2026/12/02 09:00:00'); assert.equal(cell(stock, 1, '種類'), 'タスク編集時の使用');
   assert.equal(cell(stock, 1, '商品'), 'LED電球'); assert.equal(cell(stock, 1, '変更前'), 10); assert.equal(cell(stock, 1, '変更後'), 8);
