@@ -83,6 +83,8 @@ function MeterReadingsForm({currentUser}){
   if(!r.ok)throw new Error(data.error||'保存できませんでした。');
   return data;
  };
+ // The day's readings were saved, but the copy to the previous month's 「翌月 1日」 row was not (api/_lib/meter-sheets.js).
+ const carryNote=saved=>saved?.carryFailed?' ※前の月のシートの「翌月 1日」の行には書き込めませんでした。その行は原本（Excel）に手で入力してください。':'';
  const bookValues=(snap,list)=>Object.fromEntries(list.map(f=>[f.id,String(snap.current[f.id]??'')]));
  const save=async(next=values,partial=false)=>{
   if(lock.current)return;lock.current=true;setSaving(true);setError('');
@@ -92,15 +94,16 @@ function MeterReadingsForm({currentUser}){
     // The daily book first: on the 1st the monthly book copies what was just saved there.
     let result;
     try{result=await saveBoth({values:next,daily:dailySnap,monthly:snapshot,dailyDate:dailySnap.date,partial,post,readMonthly:()=>readBook(currentUser.id,{kind,month:date})});}
-    catch(e){if(e.saved?.daily){setDailySnap(e.saved.daily);setValues({...next,...bookValues(e.saved.daily,METER_FIELDS)});}if(e.saved?.fresh)setSnapshot(e.saved.fresh);throw e;}
+    catch(e){if(e.saved?.daily){e.message+=carryNote(e.saved.daily);setDailySnap(e.saved.daily);setValues({...next,...bookValues(e.saved.daily,METER_FIELDS)});}if(e.saved?.fresh)setSnapshot(e.saved.fresh);throw e;}
     const daily=result.daily||dailySnap,main=result.monthly||result.fresh||snapshot;
     setDailySnap(daily);setSnapshot(main);setValues({...bookValues(daily,METER_FIELDS),...bookValues(main,MONTHLY_INPUT_FIELDS)});
     const where=[result.daily&&'毎朝検針（'+daily.date.replaceAll('-','/')+'）',result.monthly&&'毎月検針（'+monthName(date)+'）'].filter(Boolean).join('と');
-    text=where+(partial?'の原本に、入力済みの検針値を途中保存しました。残りを入力したら「保存」で保存してください。':'の原本に検針値を保存しました。');
+    text=where+(partial?'の原本に、入力済みの検針値を途中保存しました。残りを入力したら「保存」で保存してください。':'の原本に検針値を保存しました。')+carryNote(result.daily);
    }else{
     const data=await post({...(monthly?{kind,month:date}:{date}),values:next,final:!partial,revision:snapshot.revision});
     setSnapshot(data);setValues(bookValues(data,fields));
     text=partial?(monthly?monthName(date):date.replaceAll('-','/')+' ')+'の入力済みの検針値を'+(monthly?'毎月検針の':'')+'原本に途中保存しました。残りを入力したら「保存」で保存してください。':monthly?monthName(date)+'の検針値を毎月検針の原本に保存しました。':date.replaceAll('-','/')+' の検針値を原本に保存しました。';
+    text+=carryNote(data);
    }
    setMessage(text);close();setDone({title:partial?'途中保存が完了しました':'保存が完了しました',text});
   }catch(e){close();setError(e.message);}finally{lock.current=false;setSaving(false);}

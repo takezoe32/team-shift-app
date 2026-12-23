@@ -62,7 +62,7 @@ export function createMeterHandler({configure=configuration,makeStore=privateSto
    try{
     const fresh=await sheets.read(date);
     if(JSON.stringify(fresh)!==JSON.stringify(baseline.snapshot))throw fault(409,'原本が他の人によって変更されました。入力は残しています。「原本を再読込」で最新値と照合してから保存してください。');
-    await sheets.write(fresh,changes);
+    const written=await sheets.write(fresh,changes);
     const saved=await sheets.read(date);
     if(Object.entries(changes).some(([id,value])=>saved.current[id]!==value))throw fault(409,'保存結果が一致しません。原本を再読込して確認してください。');
     // Shown under the calendar's shared memo for the rest of the day after 「保存」, or after any save that leaves every
@@ -71,7 +71,8 @@ export function createMeterHandler({configure=configuration,makeStore=privateSto
     // The book is already saved, so a failure here does not fail the request.
     if((req.body.final===true||meterComplete(saved,meterCompleteFields(monthly?MONTHLY_INPUT_FIELDS:METER_FIELDS,currentMap?.points)))&&(monthly||date===japanToday(now()))){const at=new Date(now()).toISOString(),shared='app_data/shared_state';
      try{await locks.transact([shared],records=>({writes:[{path:shared,fields:['meterSaves'],value:{meterSaves:recordMeterSave(records[shared]?.meterSaves,{kind:monthly?'monthly':'daily',uid,name:records[shared]?.users?.[uid]?.name||user.name,at,month:monthly?date:''})}}]}));}catch{ /* The calendar line is a convenience. */ }}
-    return res.status(200).json({...response(saved),savedAt:new Date(now()).toISOString(),savedBy:user.name||''});
+    // carryFailed: January 1's readings could not be copied to last year's 「翌月 1日」 row (meter-sheets.js).
+    return res.status(200).json({...response(saved),savedAt:new Date(now()).toISOString(),savedBy:user.name||'',...(written?.carryFailed?{carryFailed:true}:{})});
    }finally{await locks.transact([path],values=>values[path]?.nonce===nonce?{writes:[{path,value:{...values[path],expires:0}}]}:{});}
   }catch(e){return res.status(e.status||500).json({error:e.status?e.message:'検針処理に失敗しました。入力を残したまま、時間をおいて再実行してください。'});}
  };

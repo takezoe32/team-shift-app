@@ -29,6 +29,26 @@ function snapshotFrom(date,titles,get,prev=null){
  return {date,previousDate,current,previous,formulas,sheets,earlier};
 }
 const updatesFor=(snapshot,changes)=>Object.entries(changes).map(([id,value])=>{const f=METER_FIELDS.find(f=>f.id===id);if(!f||snapshot.formulas[id]||typeof value!=='number'||!Number.isFinite(value))throw fault(409,'数式や入力対象外のセルは変更できません。');return {title:snapshot.sheets[f.section],address:f.column+meterRow(f.section,meterDate(snapshot.date).day),value};});
+// 「翌月 1日」: the row after day 31 of each month sheet. The usage formula of a month's last day reads it, so the readings
+// of day 1 are also written there, in the previous month's sheet (book: {titles,get} holding that sheet; for January 1
+// it is last year's book). A cell is written only when it is empty or still equal to day 1's value before this save:
+// a number typed there by hand (e.g. +100,000 when a meter went around) is left alone. Formula cells, a sheet whose
+// row is not named 「翌月1日」, and (in an XLSX file) cells that do not exist in the sheet are skipped.
+function carryUpdates(snapshot,changes,book,month,xlsx){
+ const out=[];
+ for(const [id,value] of Object.entries(changes)){
+  const f=METER_FIELDS.find(f=>f.id===id);if(!f)continue;
+  let title;try{title=meterSheet(book.titles,f.section,month);}catch{continue;}
+  const row=meterRow(f.section,32),address=f.column+row;
+  if(!String(book.get(title,'B'+row).value??'').normalize('NFKC').replace(/\s/g,'').startsWith('翌月1日'))continue;
+  const cell=book.get(title,address),now=cell.value??null;
+  if(cell.formula||cell.blocked||(now!==null&&typeof now!=='number'))continue;
+  if(xlsx&&(!cell.attributes||(cell.attributes.t&&cell.attributes.t!=='n')))continue;
+  if(now===value||(now!==null&&now!==snapshot.current[id]))continue;
+  out.push({title,address,value});
+ }
+ return out;
+}
 const upstreamError=status=>{if([409,412].includes(status))throw fault(409,'原本が他の人によって変更されました。原本を再読込してから確認してください。');if([403,404].includes(status))throw fault(403,'検針原本にアクセスできません。日報のGoogle Drive連携アカウントに原本の編集権限があるか確認してください。');throw fault(503,'検針原本との通信に失敗しました。入力を残したまま再実行してください。');};
 const dailyRanges=date=>titles=>{const d=meterDate(date),prev=previousMeterDate(date),targets=[];for(const section of ['main','h']){targets.push(meterSheet(titles,section,d.month));if(prev.startsWith(String(d.year)))targets.push(meterSheet(titles,section,Number(prev.slice(5,7))));for(const day of earlierMeterDates(date).filter(day=>day.startsWith(String(d.year)))){try{targets.push(meterSheet(titles,section,Number(day.slice(5,7))));}catch{ /* checked in snapshotFrom */ }}}return [...new Set(targets)].map(title=>[title,'B1:T45']);};
 // A Google Sheets spreadsheet read through the Sheets API (only the requested ranges).
@@ -58,15 +78,31 @@ const plainBook=book=>({async read(ranges){return {format:'sheets',...await book
 // 毎朝検針: the day's row and the previous day's row of the daily book. bookFor(year) -> that year's book or null;
 // the same book object is used for a year's read and write (the XLSX write needs the state of its read).
 function dailyAdapter(make){
- let last=null;const books=new Map(),bookFor=year=>{if(!books.has(year))books.set(year,make(year));return books.get(year);};
+ let last=null,lastRead=null;const books=new Map(),bookFor=year=>{if(!books.has(year))books.set(year,make(year));return books.get(year);};
  return {async read(date){
    const {year}=meterDate(date),book=bookFor(year);if(!book)throw fault(409,`${year}年の毎朝検針の原本がまだありません。前年の12月1日に自動で作成されます。`);
    const b=await book.read(dailyRanges(date));
    // Early January: the previous days are in last year's book (December sheets only).
-   let prev=null;
-   if(!earlierMeterDates(date).every(day=>day.startsWith(String(year)))){const p=bookFor(year-1);if(p){try{const r=await p.read(titles=>[...new Set(['main','h'].map(s=>{try{return meterSheet(titles,s,12);}catch{return null;}}).filter(Boolean))].map(t=>[t,'B1:T45']));prev={titles:r.titles,get:r.get};}catch{prev=null;}}}
-   const snapshot={...snapshotFrom(date,b.titles,b.get,prev),...(b.format==='xlsx'?{format:'xlsx',fileVersion:b.fileVersion,contentHash:b.contentHash}:{})};last=snapshot;return snapshot;},
-  async write(snapshot,changes){if(snapshot.format==='xlsx'&&JSON.stringify(last)!==JSON.stringify(snapshot))throw fault(409,'原本を読み込み直してから保存してください。');const book=bookFor(meterDate(snapshot.date).year);if(!book)throw fault(409,'原本を読み込み直してから保存してください。');await book.write(snapshot,updatesFor(snapshot,changes));}};
+   let prev=null,prevBook=null,prevState=null;
+   if(!earlierMeterDates(date).every(day=>day.startsWith(String(year)))){const p=bookFor(year-1);if(p){try{const r=await p.read(titles=>[...new Set(['main','h'].map(s=>{try{return meterSheet(titles,s,12);}catch{return null;}}).filter(Boolean))].map(t=>[t,'B1:T45']));prev={titles:r.titles,get:r.get};prevBook=p;prevState=r;}catch{prev=null;}}}
+   const snapshot={...snapshotFrom(date,b.titles,b.get,prev),...(b.format==='xlsx'?{format:'xlsx',fileVersion:b.fileVersion,contentHash:b.contentHash}:{})};last=snapshot;lastRead={date,book:b,prevBook,prevState:prev?prevState:null};return snapshot;},
+  async write(snapshot,changes){if(snapshot.format==='xlsx'&&JSON.stringify(last)!==JSON.stringify(snapshot))throw fault(409,'原本を読み込み直してから保存してください。');const d=meterDate(snapshot.date),book=bookFor(d.year);if(!book)throw fault(409,'原本を読み込み直してから保存してください。');
+   const updates=updatesFor(snapshot,changes),read=lastRead?.date===snapshot.date?lastRead:null;
+   if(d.day!==1){await book.write(snapshot,updates);return;}
+   // Day 1: the same values go to the previous month's 「翌月 1日」 row, in the same write as the day's row. If that write
+   // is refused, the day's row is saved alone and the caller is told (carryFailed) so the row is typed by hand.
+   if(d.month>1){
+    const carry=read?carryUpdates(snapshot,changes,read.book,d.month-1,read.book.format==='xlsx'):[];
+    if(!carry.length){await book.write(snapshot,updates);return;}
+    try{await book.write(snapshot,[...updates,...carry]);return;}catch{await book.write(snapshot,updates);return {carryFailed:true};}
+   }
+   // January 1: that row is in last year's book, a file of its own. The day's row is saved first; if last year's book
+   // cannot be read or written, the save still succeeds and the caller is told (carryFailed) so the row is typed by hand.
+   await book.write(snapshot,updates);
+   if(!read?.prevState)return {carryFailed:true};
+   const extra=carryUpdates(snapshot,changes,read.prevState,12,read.prevState.format==='xlsx');
+   if(!extra.length)return;
+   try{await read.prevBook.write(read.prevState,extra);}catch{return {carryFailed:true};}}};
 }
 // files: {year: {daily, monthly, ...}} (api/_lib/year-files.js); 2026 is built in.
 export const nativeMeterSheets=(token,fetcher=fetch,{files=yearFilesFrom(null)}={})=>dailyAdapter(year=>files[year]?.daily?plainBook(nativeBook(token,files[year].daily,fetcher)):null);

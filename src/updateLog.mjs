@@ -3,6 +3,9 @@
 // change, starting with the screen it is about, in the words the screens use. Small fixes nobody would notice are left out.
 // Days before 2026-12-09 were summarised from the change records of that time.
 export const UPDATE_LOG = [
+  { date: '2026-12-23', items: [
+    '検針：月の1日の値を保存すると、原本の前の月の「翌月 1日」の行にも自動で記入'
+  ] },
   { date: '2026-12-21', items: [
     'タスク：どのタスクにも「作成：○○」と、作成した人を表示',
     'カレンダー：自分が作成したタスクが未終了のままのとき、上に赤い帯で件数を表示',
